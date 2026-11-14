@@ -91,6 +91,12 @@ Examples:
     )
     
     parser.add_argument(
+        '--list-entries',
+        action='store_true',
+        help='List available catalog entries and exit'
+    )
+    
+    parser.add_argument(
         '--validate',
         action='store_true',
         help='Run validation checks on output'
@@ -109,6 +115,17 @@ Examples:
         print("Available disciplines:")
         for d in list_disciplines():
             print(f"  - {d}")
+        sys.exit(0)
+    
+    # List entries and exit
+    if args.list_entries:
+        processor = InputProcessor()
+        entries = processor.list_entries(args.navigator)
+        print(f"Available catalog entries ({len(entries)}):")
+        for entry in sorted(entries)[:100]:  # Limit to first 100
+            print(f"  - {entry}")
+        if len(entries) > 100:
+            print(f"  ... and {len(entries) - 100} more")
         sys.exit(0)
     
     # Check if entry is provided
