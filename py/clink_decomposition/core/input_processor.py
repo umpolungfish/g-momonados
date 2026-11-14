@@ -1,11 +1,10 @@
 """
-Input Processor: Calls CL8NK/CL9NK navigators and parses output
+Input Processor: Directly imports and uses CL8NK/CL9NK navigators
 """
 
-import subprocess
-import re
+import sys
 import os
-from typing import Optional, List
+from typing import Optional, List, Dict, Any
 
 
 # The 12 CLINK primitives
@@ -46,42 +45,56 @@ class NavigatorOutput:
 
 
 class InputProcessor:
-    """Processes catalog entries through CL8NK or CL9NK navigators"""
+    """
+    Processes catalog entries through CL8NK or CL9NK navigators.
+    
+    Uses direct module imports instead of subprocess calls for better
+    performance and reliability.
+    """
     
     def __init__(
         self, 
-        cl8nk_path: Optional[str] = None,
-        cl9nk_path: Optional[str] = None
+        cl8nk_module: Optional[str] = None,
+        cl9nk_module: Optional[str] = None
     ):
-        # Try to find the navigator scripts
-        if cl8nk_path is None:
-            cl8nk_path = self._find_navigator("cl8nk_navigator.py")
-        if cl9nk_path is None:
-            cl9nk_path = self._find_navigator("cl9nk_navigator.py")
+        # Add the imscribing_grammar directory to the path
+        imscribing_path = "/home/mrnob0dy666/imsgct/imscribing_grammar"
+        if imscribing_path not in sys.path:
+            sys.path.insert(0, imscribing_path)
         
-        self.cl8nk_path = cl8nk_path or "cl8nk_navigator.py"
-        self.cl9nk_path = cl9nk_path or "cl9nk_navigator.py"
+        # Store module paths
+        self.cl8nk_module_path = cl8nk_module or "navigators.cl8nk_navigator"
+        self.cl9nk_module_path = cl9nk_module or "navigators.cl9nk_navigator"
+        
+        # Lazy-loaded modules
+        self._cl8nk_module = None
+        self._cl9nk_module = None
     
-    def _find_navigator(self, name: str) -> Optional[str]:
-        """Find a navigator script in known locations"""
-        # Check in imscribing_grammar/navigators
-        base = "/home/mrnob0dy666/imsgct/imscribing_grammar/navigators"
-        path = os.path.join(base, name)
-        if os.path.isfile(path):
-            return path
-        
-        # Check in current directory
-        if os.path.isfile(name):
-            return name
-        
-        # Check in PATH
-        import shutil
-        if shutil.which(name):
-            return name
-        
-        return None
+    def _get_cl8nk_module(self):
+        """Lazy load the CL8NK navigator module"""
+        if self._cl8nk_module is None:
+            try:
+                from navigators import cl8nk_navigator as mod
+                self._cl8nk_module = mod
+                # Initialize the catalog
+                mod.load_catalog()
+            except ImportError as e:
+                raise RuntimeError(f"Cannot import CL8NK navigator: {e}")
+        return self._cl8nk_module
     
-    def process_entry(self, entry_name: str, navigator: str = "cl8nk") -> NavigatorOutput:
+    def _get_cl9nk_module(self):
+        """Lazy load the CL9NK navigator module"""
+        if self._cl9nk_module is None:
+            try:
+                from navigators import cl9nk_navigator as mod
+                self._cl9nk_module = mod
+                # Initialize the catalog
+                mod.load_catalog()
+            except ImportError as e:
+                raise RuntimeError(f"Cannot import CL9NK navigator: {e}")
+        return self._cl9nk_module
+    
+    def process_entry(self, entry_name: str, navigator: str = "cl8nk") -> 'NavigatorOutput':
         """
         Process a catalog entry through a navigator.
         
@@ -90,103 +103,88 @@ class InputProcessor:
             navigator: "cl8nk" or "cl9nk"
             
         Returns:
-            NavigatorOutput with parsed results
+            NavigatorOutput with structured results
         """
         if navigator not in ["cl8nk", "cl9nk"]:
             raise ValueError(f"Navigator must be 'cl8nk' or 'cl9nk', got '{navigator}'")
         
-        # Execute the navigator command
-        binary = self.cl8nk_path if navigator == "cl8nk" else self.cl9nk_path
-        cmd = ["python3", binary, "entry", entry_name]
-        
         try:
-            result = subprocess.run(
-                cmd,
-                capture_output=True,
-                text=True,
-                timeout=30,
-                cwd=os.path.dirname(binary)
-            )
-            stdout = result.stdout
-            stderr = result.stderr
-            return_code = result.returncode
-            
-            if return_code != 0:
-                # Try without python3
-                cmd = [binary, "entry", entry_name]
-                result = subprocess.run(
-                    cmd,
-                    capture_output=True,
-                    text=True,
-                    timeout=30,
-                    cwd=os.path.dirname(binary)
-                )
-                stdout = result.stdout
-                stderr = result.stderr
-                return_code = result.returncode
-                
-                if return_code != 0:
-                    raise RuntimeError(f"Navigator {navigator} failed with code {return_code}: {stderr}")
-            
-            # Parse the output
-            return self._parse_navigator_output(entry_name, navigator, stdout, stderr)
-            
-        except subprocess.TimeoutExpired:
-            raise RuntimeError(f"Navigator {navigator} timed out for entry '{entry_name}'")
-        except FileNotFoundError as e:
-            raise RuntimeError(f"Navigator {navigator} not found. Tried: {binary}. Error: {e}")
+            if navigator == "cl8nk":
+                mod = self._get_cl8nk_module()
+                result = mod.action_entry(entry_name)
+            else:
+                mod = self._get_cl9nk_module()
+                result = mod.action_entry(entry_name)
+        except Exception as e:
+            raise RuntimeError(f"Navigator {navigator} failed for entry '{entry_name}': {e}")
+        
+        # Handle error status
+        if result.get("status") == "error":
+            raise RuntimeError(f"Navigator {navigator} error: {result.get('message', 'Unknown error')}")
+        
+        # Parse the result into NavigatorOutput
+        return self._parse_result(entry_name, navigator, result)
     
-    def _parse_navigator_output(
+    def _parse_result(
         self, 
         entry_name: str, 
-        navigator: str, 
-        stdout: str, 
-        stderr: str
+        navigator: str,
+        result: Dict[str, Any]
     ) -> NavigatorOutput:
-        """Parse CL8NK/CL9NK output into structured data"""
+        """Parse navigator result dict into NavigatorOutput"""
         
-        # Try to extract the CLINK tuple
-        tuple_match = re.search(r'⟨([^⟩]*)⟩', stdout)
-        clink_tuple = tuple_match.group(0) if tuple_match else ""
+        # Get the tuple dict from result
+        tuple_dict = result.get("tuple", {})
         
-        # Extract primitives from the tuple
+        # Build the CLINK tuple string
+        tuple_parts = []
+        for key in PRIMITIVE_SYMBOLS:
+            val = tuple_dict.get(key, "")
+            tuple_parts.append(val)
+        clink_tuple = "⟨" + "⋅".join(tuple_parts) + "⟩"
+        
+        # Extract primitives as indices
         primitives = []
         primitive_symbols = []
-        if clink_tuple:
-            # Remove the angle brackets
-            tuple_content = clink_tuple[1:-1]
-            # Split by the Unicode primitives - they're separated by dots in the tuple
-            parts = tuple_content.split('⋅')
-            for part in parts:
-                part = part.strip()
-                if part in PRIMITIVE_SYMBOLS:
-                    primitives.append(PRIMITIVE_SYMBOLS.index(part))
-                    primitive_symbols.append(part)
+        for idx, key in enumerate(PRIMITIVE_SYMBOLS):
+            val = tuple_dict.get(key, "")
+            if val and val in key:  # Check if it's a valid value for this primitive
+                primitives.append(idx)
+                primitive_symbols.append(key)
+            elif val:  # Some value, try to map it
+                primitives.append(idx)
+                primitive_symbols.append(val)
         
-        # If we didn't get 12 primitives, try to find them in the Prim Value table
-        if len(primitives) != 12:
-            primitives, primitive_symbols = self._extract_primitives_from_table(stdout)
+        # Get promoted atoms from formula_decomposition or structural_algebra
+        promoted_atoms = result.get("promoted_atoms", [])
+        if not promoted_atoms:
+            # Try to extract from formula_decomposition
+            formula_decomp = result.get("formula_decomposition", {})
+            atom_details = formula_decomp.get("promoted_atom_details", [])
+            promoted_atoms = [detail.get("atom", "") for detail in atom_details if detail.get("atom")]
         
-        # If still not 12, try alternative parsing
-        if len(primitives) != 12:
-            primitives, primitive_symbols = self._extract_primitives_alternative(stdout)
+        # Get tier
+        tier = result.get("tier") or result.get("ouroborocity_tier")
+        if not tier:
+            structural_algebra = result.get("structural_algebra", {})
+            tier = structural_algebra.get("ouroboricity_tier")
         
-        # Extract promoted atoms
-        promoted_atoms = self._extract_promoted_atoms(stdout)
+        # Get distance
+        distance = result.get("distance_from_cl8nk") or result.get("distance_from_cl9nk")
+        if not distance:
+            structural_algebra = result.get("structural_algebra", {})
+            distance = structural_algebra.get("distance_from_cl8nk") or structural_algebra.get("distance_from_cl9nk")
         
-        # Extract tier
-        tier = self._extract_tier(stdout)
+        # Get counts
+        structural_algebra = result.get("structural_algebra", {})
+        match_count = structural_algebra.get("match_count")
+        close_count = structural_algebra.get("close_count")
+        distant_count = structural_algebra.get("distant_count")
         
-        # Extract distance
-        distance = self._extract_distance(stdout)
-        
-        # Extract reference tuple
-        reference_tuple = self._extract_reference_tuple(stdout)
-        
-        # Extract match/close/distant counts
-        match_count = self._extract_count(stdout, r'match:(\d+)')
-        close_count = self._extract_count(stdout, r'close:(\d+)')
-        distant_count = self._extract_count(stdout, r'distant:(\d+)')
+        # Reference tuple
+        reference_tuple = None
+        if "reference" in result:
+            reference_tuple = str(result["reference"])
         
         return NavigatorOutput(
             entry_name=entry_name,
@@ -196,92 +194,34 @@ class InputProcessor:
             primitive_symbols=primitive_symbols,
             promoted_atoms=promoted_atoms,
             tier=tier,
-            distance=distance,
-            full_output=stdout,
+            distance=float(distance) if distance else None,
+            full_output=str(result),
             reference_tuple=reference_tuple,
-            match_count=match_count,
-            close_count=close_count,
-            distant_count=distant_count
+            match_count=int(match_count) if match_count else None,
+            close_count=int(close_count) if close_count else None,
+            distant_count=int(distant_count) if distant_count else None
         )
-    
-    def _extract_primitives_from_table(self, stdout: str):
-        """Extract primitives from the Prim Value table"""
-        primitives = []
-        primitive_symbols = []
-        
-        # Look for lines with primitive symbols
-        pattern = r'(\⊢|\⊣|\≻|\≺|\⋈|\⊤|\∈|\∋|\⊙|\⊥|\⊞|\⊡)'
-        matches = re.findall(pattern, stdout)
-        
-        for symbol in matches:
-            if symbol in PRIMITIVE_SYMBOLS:
-                idx = PRIMITIVE_SYMBOLS.index(symbol)
-                if idx not in primitives:
-                    primitives.append(idx)
-                    primitive_symbols.append(symbol)
-        
-        return primitives, primitive_symbols
-    
-    def _extract_primitives_alternative(self, stdout: str):
-        """Alternative method to extract primitives from output"""
-        primitives = []
-        primitive_symbols = []
-        
-        # Look for the reference tuple line
-        match = re.search(r'Reference[^⟨]*⟨([^⟩]*)⟩', stdout)
-        if match:
-            tuple_content = match.group(1)
-            parts = tuple_content.split('⋅')
-            for part in parts:
-                part = part.strip()
-                if part in PRIMITIVE_SYMBOLS:
-                    idx = PRIMITIVE_SYMBOLS.index(part)
-                    if idx not in primitives:
-                        primitives.append(idx)
-                        primitive_symbols.append(part)
-        
-        return primitives, primitive_symbols
-    
-    def _extract_promoted_atoms(self, stdout: str) -> List[str]:
-        """Extract promoted atoms from output"""
-        atoms = []
-        # Look for lines like "promoted atoms: PRIME_POINT, BROADCAST_TRANSCENDENCE, PHI_C"
-        match = re.search(r'promoted atoms:\s*(.+)', stdout, re.IGNORECASE)
-        if match:
-            atoms_str = match.group(1).strip()
-            atoms = [a.strip() for a in atoms_str.split(',')]
-        return atoms
-    
-    def _extract_tier(self, stdout: str) -> Optional[str]:
-        """Extract tier from output"""
-        match = re.search(r'tier:\s*(\S+)', stdout, re.IGNORECASE)
-        return match.group(1) if match else None
-    
-    def _extract_distance(self, stdout: str) -> Optional[float]:
-        """Extract distance from output"""
-        match = re.search(r'd\([^)]+\):\s*([\d.]+)', stdout)
-        if match:
-            return float(match.group(1))
-        return None
-    
-    def _extract_reference_tuple(self, stdout: str) -> Optional[str]:
-        """Extract reference tuple from output"""
-        match = re.search(r'Reference[^⟨]*⟨([^⟩]*)⟩', stdout)
-        if match:
-            return f"⟨{match.group(1)}⟩"
-        return None
-    
-    def _extract_count(self, stdout: str, pattern: str) -> Optional[int]:
-        """Extract a count from output"""
-        match = re.search(pattern, stdout, re.IGNORECASE)
-        return int(match.group(1)) if match else None
     
     def test_navigator(self, navigator: str = "cl8nk") -> bool:
         """Test if a navigator is available and working"""
         try:
-            binary = self.cl8nk_path if navigator == "cl8nk" else self.cl9nk_path
-            cmd = ["python3", binary, "--help"]
-            result = subprocess.run(cmd, capture_output=True, timeout=10, cwd=os.path.dirname(binary))
-            return result.returncode == 0
+            if navigator == "cl8nk":
+                mod = self._get_cl8nk_module()
+                # Try to get catalog stats
+                return mod.catalog_stats().get("total_entries", 0) > 0
+            else:
+                mod = self._get_cl9nk_module()
+                return mod.catalog_stats().get("total_entries", 0) > 0
         except:
             return False
+    
+    def list_entries(self, navigator: str = "cl8nk") -> List[str]:
+        """List all catalog entries for a navigator"""
+        try:
+            if navigator == "cl8nk":
+                mod = self._get_cl8nk_module()
+            else:
+                mod = self._get_cl9nk_module()
+            return mod.list_catalog_systems() or []
+        except:
+            return []
