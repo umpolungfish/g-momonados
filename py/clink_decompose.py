@@ -17,6 +17,11 @@ import os
 script_dir = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, script_dir)
 
+# Add imscribing_grammar to path for navigator imports
+imscribing_path = "/home/mrnob0dy666/imsgct/imscribing_grammar"
+if imscribing_path not in sys.path:
+    sys.path.insert(0, imscribing_path)
+
 # Import from clink_decomposition
 from clink_decomposition.core.input_processor import InputProcessor, NavigatorOutput
 from clink_decomposition.core.context_selector import ContextSelector
