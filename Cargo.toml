@@ -28,6 +28,7 @@ serde_json = "1"
 serde = { version = "1", features = ["derive"] }
 
 [features]
+membrane_measurements = []
 carrier-observation = ["vox_core/carrier-profile"]
 # Opt in only when compiling the static resident binary for a static target.
 resident-static = ["hosted"]
@@ -123,4 +124,37 @@ required-features = ["hosted"]
 [[bin]]
 name = "semiprime_winding"
 path = "src/bin/semiprime_winding.rs"
+required-features = ["hosted"]
+
+[[bin]]
+name = "factor_extract"
+path = "src/bin/factor_extract.rs"
+required-features = ["hosted"]
+
+[[bin]]
+name = "afa_semiprime"
+path = "src/bin/afa_semiprime.rs"
+required-features = ["hosted"]
+
+[[bin]]
+name = "fused_shots"
+path = "src/bin/fused_shots.rs"
+required-features = ["hosted"]
+
+[[test]]
+name = "membrane_kernel"
+required-features = ["membrane_measurements"]
+
+[[test]]
+name = "horizon_tests"
+path = "tests/horizon_tests.rs"
+
+[[bin]]
+name = "horizon_filtration"
+path = "src/bin/horizon_filtration.rs"
+required-features = ["hosted"]
+
+[[bin]]
+name = "black_hole_compute"
+path = "src/bin/black_hole_compute.rs"
 required-features = ["hosted"]

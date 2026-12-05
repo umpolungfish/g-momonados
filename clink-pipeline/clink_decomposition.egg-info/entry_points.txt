@@ -1,0 +1,2 @@
+[console_scripts]
+clink-decompose = clink_decomposition.clink_decompose:main

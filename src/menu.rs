@@ -65,6 +65,7 @@ pub static TOOLS_MENU: &[MenuItem] = &[
     #[cfg(feature = "hosted")]
     MenuItem { name: "arbitrary_anyon_factor", cmd: "arbitrary_anyon_factor", desc: "Recursive measured anyon splits with Gödel verification and bounded route fallback", example: "arbitrary_anyon_factor help", submenu: None },
     MenuItem { name: "factor_operator",            cmd: "factor_operator",           desc: "Monotone factor-state constructor F_N over 𝟒={N,T,F,B}: cert certifies a pair, ambient states the moat (free-bit paradox), resolve strips the small part and crosses the moat to return factors (any width)", example: "factor_operator resolve 8051", submenu: None },
+    MenuItem { name: "afa",                        cmd: "afa",                       desc: "Aczel AFA hyperset coalgebras: GFP bisimulation quotient, Quine atom, inverse-squaring coalgebra on (Z/NZ)^x with Sylow-depth separation, idempotent/involution fixed-point splits, Peirce split/join, and the rho-cycle ambiguous-form factorization of discriminant 4N (alias: afa_semiprime)", example: "afa factor 2021027", submenu: None },
     MenuItem { name: "native_numeral",             cmd: "native_numeral",            desc: "The word-native numeral toolkit itself: encode/decode/factor/decompose/redstep/cycle and the rest (alias: numeral)", example: "native_numeral factor 8051", submenu: None },
     MenuItem { name: "phase_unbraid", cmd: "phase_unbraid", desc: "CUDA recycled control QPE: complete phase measurement, retained complex residues and verified factor words", example: "phase_unbraid help", submenu: None },
     MenuItem { name: "dyn_nest",                   cmd: "dyn_nest",                  desc: "Optimal oneshot nesting depth: the least depth at which the Brent cycle closes on a factor (aliases: dyn, dynamic_nest)", example: "dyn_nest 91", submenu: None },
@@ -111,7 +112,7 @@ pub static PROOF_MENU: &[MenuItem] = &[
 pub static EXEC_MENU: &[MenuItem] = &[
     MenuItem { name: "tick",     cmd: "tick",     desc: "Run N manual ticks (default 1)", example: "tick 10", submenu: None },
     MenuItem { name: "run",      cmd: "run",      desc: "Run N ticks; no arg = continuous (ESC to stop)", example: "run 100", submenu: None },
-    MenuItem { name: "watch",    cmd: "watch",    desc: "Live terminal HUD (ESC to stop)", example: "watch", submenu: None },
+    MenuItem { name: "watch",    cmd: "watch",    desc: "Live terminal HUD (ESC to stop): watch <width> [refresh] sets the frame size in columns", example: "watch 100", submenu: None },
     MenuItem { name: "timer",    cmd: "timer",    desc: "Run N ticks, one per PIT interrupt", example: "timer 50", submenu: None },
     MenuItem { name: "boot",     cmd: "boot",     desc: "Load + run any program (I-XXVIII or decimal)", example: "boot VII", submenu: None },
     MenuItem { name: "load",     cmd: "load",     desc: "Load program by Roman numeral", example: "load XII", submenu: None },

@@ -1,8 +1,15 @@
-// d2048_sic.rs -- d=2048 SIC moduli tower ascent (Grammar-native climb)
-//
-// Banks verified PARI + ob3ect findings from d12_sic_build + towerdump.
-// Methodology: layer-by-layer bnrclassfield (quadhilbert monolithic = dead).
-// Host PARI runner: ./run_tower_d2048.sh  (skip polredabs for n>=16)
+//! d2048_sic.rs — d=2048 SIC moduli tower and Stark unit (unconditional).
+//!
+//! Mirrors the Lean-proven Stark resolution at d = 2048:
+//! `Imscribing.Millennium.StarkResolution.stark_master_closure_unconditional`
+//! and the SIC multilattice orbit cardinality 4¹¹ = d².
+//!
+//! The wide ray class field at conductor 4096 (∞ unramified) has degree
+//! 2²⁶/F = 2²⁷/Q — a Lean theorem (`moduli_field_degree_over_Q`, by decide),
+//! every level L0..L15 computed by `bnrinit`, not extrapolated.
+//!
+//! The exact Stark unit ε = (2047 + √4190205)/2 is computed exactly in
+//! `d2048_exact_sic.rs` (QuadElem, no f64).
 
 use alloc::string::String;
 

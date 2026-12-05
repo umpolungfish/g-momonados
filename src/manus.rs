@@ -135,115 +135,166 @@ fn token_style(t: Token) -> &'static str {
 pub const HUD_HEIGHT: u16 = 9;
 
 /// Draw the full HUD. Occupies rows 1–9. Content starts at row 10.
+/// Restored from mOMonadOS@4ca5bc2 — the boxed nine-row readout: phase and
+/// token cursor on rows 3 and 8, the whole snapshot on row 5, real stack
+/// contents on row 6, and the live R0-R7 registers in color on row 7.
 pub fn draw_hud(k: &Kernel, program_name: &str, width: u16) {
+    let w = width as usize;
+
+    // ── Row 1: top bar ──
     cursor_goto(1, 1);
-    clear_below();
+    clear_line();
+    styled(BOLD_WHITE, "╔");
+    hr("═", width - 2);
+    styled(BOLD_WHITE, "╗");
 
-    styled(BOLD_WHITE, "═══ mOMonadOS Watch HUD ═══
-");
-
-    styled(BOLD_CYAN, "prog: ");
-    styled(WHITE, program_name);
+    // ── Row 2: program name + tick + tier ──
+    cursor_goto(2, 1); clear_line();
     serial::write_str("  ");
-    styled(BOLD_CYAN, "phase: ");
+    styled(BOLD_CYAN, "mOMonadOS · ");
+    serial::write_str(program_name);
+
+    // Right-justify tick count + tier
+    {
+        let tier = k.snapshot.map(|s| s.tier).unwrap_or(0);
+        let used = 16 + program_name.len(); // "  mOMonadOS · " + name
+        let right_info = 24; // "Tick: 00000000  Tier: O_inf"
+        let pad = if w > used + right_info { w - used - right_info } else { 0 };
+        for _ in 0..pad { serial::write_byte(b' '); }
+        serial::write_str("Tick: ");
+        write_u64(k.tick_count);
+        serial::write_str("  Tier: ");
+        styled(tier_color(tier), tier_label(tier));
+    }
+
+    // ── Row 3: phase, IP, current token, halted ──
+    cursor_goto(3, 1); clear_line();
+    serial::write_str("  ");
+    styled(DIM, "Phase: ");
     match k.phase {
-        crate::kernel::Phase::Boot => styled(YELLOW, "Boot"),
-        crate::kernel::Phase::Think => styled(GREEN, "Think"),
-        crate::kernel::Phase::Act => styled(CYAN, "Act"),
-        crate::kernel::Phase::Halt => styled(RED, "Halt"),
-        _ => styled(WHITE, "?"),
+        crate::kernel::Phase::Boot => styled(YELLOW, "BOOT"),
+        crate::kernel::Phase::Think => styled(GREEN, "THINK"),
+        crate::kernel::Phase::Act => styled(CYAN, "ACT"),
+        crate::kernel::Phase::Observe => styled(BLUE, "OBSERVE"),
+        crate::kernel::Phase::Update => styled(MAGENTA, "UPDATE"),
+        crate::kernel::Phase::Halt => styled(RED, "HALT"),
     }
     serial::write_str("  ");
-    styled(BOLD_CYAN, "tick: ");
-    write_u64(k.tick_count);
-    serial::write_str("  ");
-    styled(BOLD_CYAN, "ip: ");
-    write_usize(k.ip);
-    serial::write_str(" / ");
+    styled(DIM, "IP: "); write_usize(k.ip); serial::write_str("/");
     write_usize(k.program.len());
-    serial::write_str("
-");
+    serial::write_str("  ");
+    styled(DIM, "Token: ");
+    if k.ip < k.program.len() {
+        let t = k.program.get(k.ip).unwrap();
+        styled(token_style(t), t.name());
+    } else { serial::write_str("—"); }
+    // Right side
+    {
+        if k.halted {
+            let used = 28;
+            let right = "HALTED";
+            let pad = if w > used + right.len() { w - used - right.len() } else { 0 };
+            for _ in 0..pad { serial::write_byte(b' '); }
+            styled(BOLD_RED, "HALTED");
+        }
+    }
 
-    styled(BOLD_CYAN, "regs: ");
+    // ── Row 4: counters ──
+    cursor_goto(4, 1); clear_line();
+    serial::write_str("  ");
+    styled(DIM, "Frob: "); write_u64(k.frob_checks - k.frob_open);
+    serial::write_str("/"); write_u64(k.frob_checks);
+    serial::write_str("  ");
+    styled(DIM, "B-live: ");
+    if let Some(s) = k.snapshot { write_u64(s.b_live_ticks); } else { serial::write_str("0"); }
+    serial::write_str("  ");
+    styled(DIM, "Gates: ");
+    if let Some(s) = k.snapshot { write_u64(s.gate_discriminations); } else { serial::write_str("0"); }
+    serial::write_str("  ");
+    styled(DIM, "Val-p: ");
+    if let Some(s) = k.snapshot { write_usize(s.value_period); } else { serial::write_str("0"); }
+
+    // ── Row 5: structural snapshot ──
+    cursor_goto(5, 1); clear_line();
+    serial::write_str("  ");
+    if let Some(snap) = k.snapshot {
+        styled(DIM, "Sig:(");
+        write_usize(snap.sig.0); serial::write_str(",");
+        write_usize(snap.sig.1); serial::write_str(",");
+        write_usize(snap.sig.2); serial::write_str(",");
+        write_usize(snap.sig.3); serial::write_str(") ");
+        styled(DIM, "Div:"); write_usize(snap.token_diversity); serial::write_str("/12 ");
+        styled(DIM, "Self:");
+        styled(if snap.self_ref { GREEN } else { DIM }, if snap.self_ref { "T" } else { "F" });
+        serial::write_str(" ");
+        styled(DIM, "Frob-ord:"); write_usize(snap.frobenius_order as usize);
+        serial::write_str(" ");
+        styled(DIM, "Dialeth:");
+        // Row 5 keeps the VII case honest: static dialetheia can read false
+        // while b_live ticks show the effective state climb. Same effective
+        // rule the snapshot command reports.
+        let eff_dial = snap.dialetheia_complete || snap.b_live_ticks > 0;
+        styled(if eff_dial { GREEN } else { DIM },
+               if eff_dial { "YES" } else { "no" });
+        serial::write_str(" ");
+        styled(DIM, "Per:"); write_usize(snap.period);
+    }
+
+    // ── Row 6: stack + fork ──
+    cursor_goto(6, 1); clear_line();
+    serial::write_str("  ");
+    styled(DIM, "Stack["); write_usize(k.stack.depth()); serial::write_str("]: ");
+    let depth = k.stack.depth();
+    let show = if depth > 10 { 10 } else { depth };
+    for i in 0..show {
+        let val = k.stack.peek_at(depth - show + i);
+        styled(b4_style(val), val.name());
+        serial::write_str(" ");
+    }
+    if depth > 10 { serial::write_str("… "); }
+    styled(DIM, "Fork:"); write_usize(k.fork_depth());
+
+    // ── Row 7: registers ──
+    cursor_goto(7, 1); clear_line();
+    serial::write_str("  ");
+    styled(DIM, "R0-R7: ");
     for i in 0..8 {
         let v = k.registers.read(i);
-        serial::write_str(b4_style(v));
-        write_u64(i as u64);
-        serial::write_byte(b':');
-        serial::write_str(v.name());
-        serial::write_str(RESET);
-        if i < 7 { serial::write_str(" "); }
+        styled(b4_style(v), v.name());
+        serial::write_str(" ");
     }
-    serial::write_str("
-");
 
-    styled(BOLD_CYAN, "stack: ");
-    write_usize(k.stack.depth());
-    serial::write_str("  top: ");
-    let top = k.stack.peek();
-    serial::write_str(b4_style(top));
-    serial::write_str(top.name());
-    serial::write_str(RESET);
+    // ── Row 8: token trace ──
+    cursor_goto(8, 1); clear_line();
     serial::write_str("  ");
-    styled(BOLD_CYAN, "fork: ");
-    write_usize(k.fork_depth());
-    serial::write_str("  ");
-    if k.halted {
-        styled(BOLD_RED, "HALTED");
-    } else {
-        styled(GREEN, "live");
+    styled(DIM, "Trace: ");
+    let n = k.program.len();
+    let show_start = if k.ip > 6 { k.ip - 6 } else { 0 };
+    let show_end = if show_start + 13 < n { show_start + 13 } else { n };
+    if show_start > 0 { serial::write_str("… "); }
+    for i in show_start..show_end {
+        let t = k.program.get(i).unwrap();
+        if i == k.ip {
+            styled(BOLD_WHITE, "▶");
+            styled(token_style(t), t.name());
+        } else {
+            if i > show_start { serial::write_str("·"); }
+            styled(DIM, t.name());
+        }
+        if i < show_end - 1 { serial::write_str(" "); }
     }
-    serial::write_str("
-");
+    if show_end < n { serial::write_str(" …"); }
 
-    styled(BOLD_CYAN, "mem:  ");
-    let mem_cells = 16usize.min(width as usize / 3);
-    for i in 0..mem_cells {
-        let v = k.memory.read(i);
-        serial::write_str(b4_style(v));
-        serial::write_str(v.name());
-        serial::write_str(RESET);
-        if i < mem_cells - 1 { serial::write_str(" "); }
-    }
-    serial::write_str("
-");
+    // ── Row 9: bottom bar ──
+    cursor_goto(9, 1); clear_line();
+    styled(BOLD_WHITE, "╚");
+    hr("═", width - 2);
+    styled(BOLD_WHITE, "╝");
 
-    hr("─", width);
-    serial::write_str("
-");
-
-    if let Some(snap) = &k.snapshot {
-        styled(BOLD_CYAN, "snap: ");
-        styled(WHITE, snap.tier_name());
-        serial::write_str("  frob: ");
-        write_u64(snap.frobenius_order as u64);
-        serial::write_str("  div: ");
-        write_usize(snap.token_diversity);
-        serial::write_str("  wind: ");
-        write_u64(snap.winding_count as u64);
-        serial::write_str("
-");
-    } else {
-        styled(BOLD_CYAN, "snap: ");
-        styled(DIM, "none (tick first)");
-        serial::write_str("
-");
-    }
-
-    styled(BOLD_CYAN, "chiral: ");
-    if k.chirality { styled(MAGENTA, "flipped") } else { styled(GREEN, "canonical") };
-    serial::write_str("  dial: ");
-    write_u64(k.active_dialect as u64);
-    serial::write_str("
-");
-
-    styled(BOLD_WHITE, "ESC to stop  |  ");
-    styled(DIM, "rows 1–9 HUD");
-    serial::write_str("
-");
+    // Move cursor below HUD
+    cursor_goto(HUD_HEIGHT + 1, 1);
 }
 
-/// Initialize display: clear screen, hide cursor, draw HUD.
 pub fn display_init(k: &Kernel, program_name: &str, width: u16) {
     enter_alt_screen();
     cls();
@@ -280,6 +331,7 @@ pub fn run_with_display<F: FnMut() -> bool>(
     mut should_stop: F,
     max_ticks: Option<u64>,
 ) -> u64 {
+    let _esc = crate::interrupts::watch_guard();
     let start = k.tick_count;
     let mut since_refresh = refresh_every.saturating_sub(1);
     let stop_at = max_ticks.map(|m| start.saturating_add(m));

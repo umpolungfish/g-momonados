@@ -7,6 +7,12 @@ from typing import List, Dict, Any, Optional
 from datetime import datetime
 
 
+def _display_navigator(navigator: str) -> str:
+    if navigator == "both":
+        return "Uroboræus (CL8NK FP + CL9NK EP)"
+    return navigator
+
+
 @dataclass
 class DecompositionOutput:
     """Complete output for a decomposition"""
@@ -60,13 +66,21 @@ class OutputGenerator:
     
     def __init__(self):
         self.formatter = ConventionalFormatter()
+        # Primary: sorry-free, entry-derived, compile-checked scaffolds
+        self.sorry_free_generator_class = None
+        try:
+            from clink_decomposition.lean.sorry_free import generate_sorry_free_lean
+            self.sorry_free_generator = generate_sorry_free_lean
+        except ImportError:
+            self.sorry_free_generator = None
+
         self.lean_generator_class = None
         try:
             from clink_decomposition.lean.generator import LeanGenerator
             self.lean_generator_class = LeanGenerator
         except ImportError:
             pass
-        
+
         # Fallback if LeanGenerator not available
         if self.lean_generator_class is None:
             self.lean_generator_class = FallbackLeanGenerator
@@ -88,19 +102,102 @@ class OutputGenerator:
         Returns:
             DecompositionOutput with both representations
         """
-        # Format conventional math
-        conventional_math = self.formatter.format(
-            mathematical_expression,
-            navigator_output
-        )
-        
-        # Generate Lean code
-        lean_generator = self.lean_generator_class()
-        lean_code = lean_generator.generate(
-            mathematical_expression,
-            navigator_output
-        )
-        
+        discipline = mathematical_expression.discipline
+        from ..core.semantics_registry import get_semantics
+        semantics = get_semantics(discipline)
+
+        if semantics is not None:
+            # One translation, one output: the entry's own formulas rendered
+            # through exactly one discipline's semantics. No legacy
+            # composition engine and no second, discarded Lean scaffold.
+            from ..core.conventional import render_conventional_expression
+            from ..core.entry_builder import build_entry
+            from ..core.emit_lean import emit_lean_file
+
+            entry, asts = build_entry(navigator_output)
+            lean_code = emit_lean_file(entry, semantics, asts)
+
+            conventional_rows = []
+            face_expressions: Dict[str, List[str]] = {}
+            raw_entry = getattr(navigator_output, "raw", None) or {}
+            catalog_description = raw_entry.get("description") if isinstance(raw_entry, dict) else None
+            if catalog_description:
+                conventional_rows.append(f"Catalog semantics: {catalog_description}")
+            if entry["organism_reference"]:
+                conventional_rows.append(
+                    f"Unified organism: {entry.get('unified_organism', 'CLINK')} "
+                    "(CL8NK Critical Fixed-Point Operator state, FP; "
+                    "CL9NK Exceptional-Point Operator state, EP)"
+                )
+                conventional_rows.append(
+                    "Unification: face-indexed union of both logical fragment sets; "
+                    "each fragment retains its originating tuple and operator state."
+                )
+                conventional_rows.append(
+                    f"Organism references:\n{entry['organism_reference']}"
+                )
+            for fragment in entry["fragments"]:
+                face = fragment.get("face", entry["navigator"])
+                face_state = (
+                    "FP" if face == "cl8nk" else "EP" if face == "cl9nk" else ""
+                )
+                expression = render_conventional_expression(
+                    asts[fragment["source"]], semantics
+                )
+                face_expressions.setdefault(face, []).append(expression)
+                conventional_rows.append(
+                    f"{face.upper()}"
+                    f"{('/' + face_state) if face_state else ''} "
+                    f"{fragment['primitive']}[{fragment['glyph']}] "
+                    f"({fragment['promoted_atom'] or 'unpromoted'}; {fragment['proximity']}): "
+                    f"conventional formula: {fragment['source']}  |  "
+                    f"{discipline} realization: {expression}"
+                )
+            if entry["navigator"] == "both":
+                unified_rows = ["Unified expression (face-preserving ordered pair):"]
+                for face in ("cl8nk", "cl9nk"):
+                    state = "FP" if face == "cl8nk" else "EP"
+                    expressions = face_expressions.get(face, [])
+                    if not expressions:
+                        raise ValueError(
+                            f"Unified decomposition has no {face.upper()} expressions"
+                        )
+                    unified_rows.append(
+                        f"{face.upper()}/{state}: "
+                        + " and ".join(f"({expression})" for expression in expressions)
+                    )
+                unified_rows.append(
+                    "Uroboræus expression: ⟨E_FP, E_EP⟩, where E_FP and E_EP "
+                    "are the CL8NK/FP and CL9NK/EP expressions above."
+                )
+                conventional_rows.extend(unified_rows)
+            conventional_math = "\n".join(conventional_rows)
+        else:
+            # Legacy fallback only for disciplines with no semantics module.
+            conventional_math = self.formatter.format(
+                mathematical_expression, navigator_output
+            )
+            if self.sorry_free_generator is not None:
+                from ..registers import get_discipline
+                register = get_discipline(discipline)
+                mappings = mathematical_expression.metadata.get("mappings")
+                lean_code = self.sorry_free_generator(
+                    navigator_output, discipline, register=register, mappings=mappings,
+                )
+            else:
+                lean_generator = self.lean_generator_class()
+                lean_code = lean_generator.generate(
+                    mathematical_expression, navigator_output
+                )
+
+        distance = navigator_output.distance
+        if navigator_output.navigator == "both":
+            metrics = (navigator_output.raw or {}).get("face_metrics", {})
+            distance = " / ".join(
+                f"{face.upper()} {metrics.get(face, {}).get('distance', 'unknown')}"
+                for face in ("cl8nk", "cl9nk")
+            )
+
         return DecompositionOutput(
             entry_name=navigator_output.entry_name,
             navigator=navigator_output.navigator,
@@ -108,7 +205,7 @@ class OutputGenerator:
             clink_tuple=navigator_output.clink_tuple,
             promoted_atoms=navigator_output.promoted_atoms,
             tier=navigator_output.tier,
-            distance=navigator_output.distance,
+            distance=distance,
             conventional_math=conventional_math,
             lean_code=lean_code,
             validation_results=validation_results or {},
@@ -154,7 +251,16 @@ class OutputGenerator:
         elif format == "json":
             ext = ".json"
             import json
-            content = json.dumps(output.to_dict(), indent=2)
+
+            def _json_default(value):
+                # Navigator results carry dataclass payloads (e.g.
+                # PrimitiveMapping) inside the raw context. Serialize their
+                # public state instead of failing the whole decomposition.
+                if hasattr(value, "__dict__"):
+                    return vars(value)
+                return str(value)
+
+            content = json.dumps(output.to_dict(), indent=2, default=_json_default)
         else:
             raise ValueError(f"Unknown format: {format}")
         
@@ -170,7 +276,7 @@ class OutputGenerator:
         md = f"""# CLINK Decomposition: {output.entry_name}
 
 **Generated**: {output.timestamp.strftime("%Y-%m-%d %H:%M:%S")}  
-**Navigator**: {output.navigator}  
+**Navigator**: {_display_navigator(output.navigator)}
 **Discipline**: {output.discipline}  
 **CLINK Tuple**: {output.clink_tuple}
 
@@ -207,8 +313,11 @@ class OutputGenerator:
         if output.validation_results:
             md += "\n"
             for check, result in output.validation_results.items():
-                status = "✅" if result.get("passed", False) else "❌"
-                md += f"- {status} **{check}**: {result.get('message', 'No message')}\n"
+                passed = (result.get("passed", False) if isinstance(result, dict)
+                          else getattr(result, "passed", False))
+                message = (result.get("message", "No message") if isinstance(result, dict)
+                           else getattr(result, "message", "No message"))
+                md += f"- {'✅' if passed else '❌'} **{check}**: {message}\n"
         
         return md
     

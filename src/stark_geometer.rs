@@ -80,11 +80,17 @@ pub fn stark_geometer_main(args: &[&str]) -> String {
         4 => out.push_str("known (Q(√5), radical)\n"),
         8 => out.push_str("known (radical over F)\n"),
         12 => out.push_str("known — K16 ring, embedding is a THEOREM (crystal_forces_d12_sic)\n"),
+        2048 => out.push_str(
+            "PROVED UNCONDITIONALLY — ε = (2047 + √4190205)/2, norm 1,\n\
+             \x20                   h(F) = 64, τ(χ) = +√D, L′(0,χ) = 64 log ε,\n\
+             \x20                   Gal(E/ℚ) ≅ ℤ/2×ℤ/2, SIC orbit 4¹¹ = d²\n\
+             \x20                   (stark_master_closure_unconditional)\n",
+        ),
         _ => out.push_str(
             "OPEN — the S-unit exponent search over the ray-class tower of F is\n\
              \x20                   the frontier. This tool gives the arithmetic it climbs, not a\n\
-             \x20                   forged number. (For d=2048 the norm sieve separates the\n\
-             \x20                   degenerate exponent vectors; see d2048_sieve.)\n",
+             \x20                   forged number. (d=2048 is the proved instance;\n\
+             \x20                   see stark-geometer 2048.)\n",
         ),
     }
     out

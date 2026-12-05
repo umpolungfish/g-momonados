@@ -236,6 +236,12 @@ pub fn repl_seeded(k: &mut Kernel, seed: alloc::collections::VecDeque<String>) {
 
         // ── Menu Navigation ────────────────────────────────
         match cmd {
+            // Aczel AFA hyperset coalgebras and semiprime fixed points.
+            "afa" | "afa_semiprime" => {
+                let rest: Vec<&str> = parts.clone().collect();
+                sprintln!("{}", g_momonados::afa_semiprime::run(&rest));
+                continue;
+            }
             // Exit sub-context
             ".." | "back" => {
                 if ctx_stack.depth > 0 {
@@ -4690,6 +4696,7 @@ pub fn repl_seeded(k: &mut Kernel, seed: alloc::collections::VecDeque<String>) {
                 }
             }
             "timer" => {
+                let _esc = interrupts::watch_guard();
                 let n: u64 = parts.next().and_then(|s| s.trim().parse().ok()).unwrap_or(10);
                 sprintln!("Timer-driven: {} ticks (ESC to stop early)...", n);
                 let mut ran = 0u64;
@@ -4781,12 +4788,21 @@ Stopped after {} ticks.", ran);
                 }
             }
             "watch" => {
-                let max_ticks: Option<u64> = parts.next().and_then(|s| s.trim().parse().ok()).or(Some(100));
+                let _esc = interrupts::watch_guard();
+                // The argument sets the HUD frame width in columns, not the
+                // duration: watching lasts until ESC on a live terminal. A
+                // piped session has no ESC to receive, so it keeps a 100-tick
+                // bound instead of hanging on a stop key that can never arrive.
+                let width: u16 = parts
+                    .next()
+                    .and_then(|s| s.trim().parse::<u16>().ok())
+                    .filter(|&w| w >= 24)
+                    .unwrap_or(80);
                 let refresh: u64 = parts.next().and_then(|s| s.trim().parse().ok()).unwrap_or(10);
+                let max_ticks: Option<u64> = if interrupts::tty_watchable() { None } else { Some(100) };
                 let name = if k.snapshot.is_some() { "current" } else { "(none)" };
-                let width: u16 = 80;
                 manus::display_init(&k, name, width);
-                sprintln!("Watching. ESC to stop (refresh every {} ticks)...", refresh);
+                sprintln!("Watching. ESC to stop (reload as `watch <width> [refresh]`)...");
                 let ran = manus::run_with_display(k, name, width, refresh,
                     || interrupts::escape_pressed(), max_ticks);
                 manus::display_shutdown();

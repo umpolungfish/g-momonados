@@ -1,15 +1,17 @@
-// d2048_exact_sic.rs -- Exact Algebraic d=2048 SIC-POVM Fiducial Extraction
-//
-// Implements the exact (non-f64) Stark unit for d=2048 and the 2-part
-// structural S-unit tower bypass via Galois embeddings.
-//
-// Exact algebraic form:
-//   epsilon = (2047 + sqrt(4190205)) / 2
-// Satisfies minimal polynomial: x^2 - 2047*x + 1 = 0
-// Norm: N(epsilon) = 2047^2/4 - 4190205/4 = (4190209 - 4190205)/4 = 4/4 = 1
-//
-// 2-part extraction (Galois embedding):
-//   psi_k = embeddings_2048(k)(stark_unit_2048)
+//! d2048_exact_sic.rs — Exact Algebraic d=2048 Stark Unit & Fiducial Extraction.
+//!
+//! Mirrors the Lean-proven Stark resolution:
+//! `Imscribing.Millennium.StarkResolution.stark_master_closure_unconditional`
+//! (conjuncts 1–3: exact unit ε = (2047 + √4190205)/2 of norm 1, Gauss sum
+//! τ(χ) = +√D, analytic Stark identity L′(0,χ) = 64 log ε).
+//!
+//! Exact algebraic form:
+//!   ε = (2047 + √4190205) / 2
+//! Satisfies minimal polynomial: x² − 2047x + 1 = 0
+//! Norm: N(ε) = (2047² − 4190205)/4 = 4/4 = 1
+//!
+//! 2-part extraction (Galois embedding):
+//!   ψ_k = σ_k(ε)   (both real embeddings since D > 0)
 // The base field F = Q(sqrt(4190205)) has discriminant 4190205 = 3*5*409*683.
 // The two real embeddings are sigma_+(sqrt) = +sqrt and sigma_-(sqrt) = -sqrt.
 // For the fundamental unit epsilon = (2047 + sqrt(4190205))/2:

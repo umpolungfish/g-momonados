@@ -217,6 +217,22 @@ pub fn init_pit(hz: u32) {
     }
 }
 
+// ─── Run/watch loop guard (kept for API parity with interrupts_hosted) ───
+
+/// Bare metal already reads the keyboard controller in `escape_pressed`, so
+/// the guard carries no state; the loop guard exists so shared callers
+/// (kernel::run_continuous, manus::run_with_display) compile unchanged.
+pub struct WatchGuard;
+
+impl Drop for WatchGuard {
+    fn drop(&mut self) {}
+}
+
+pub fn watch_guard() -> WatchGuard { WatchGuard }
+
+/// Bare metal always has a keyboard to watch.
+pub fn tty_watchable() -> bool { true }
+
 // ─── Init ────────────────────────────────────────────────────
 
 pub fn init(hz: u32) {

@@ -16,6 +16,7 @@
 #![allow(dead_code)]
 #![allow(non_snake_case)]
 
+pub mod horizon_filtration;
 extern crate alloc;
 pub use vox_core::ordering;
 
@@ -51,6 +52,7 @@ pub mod prime_tool_logic;
 pub mod semiprime_tool_logic;
 pub mod factor_routes;
 pub mod arbitrary_factor;
+pub mod afa_semiprime;
 
 #[cfg(feature = "hosted")]
 pub mod runtime_nesting;
@@ -156,3 +158,16 @@ pub mod whorl_execution_replay;
 pub mod whorl_geometric_transport;
 pub mod whorl_ordered_geometry;
 pub mod whorl_topological_witness;
+
+// Added by apply_g_momonados_patches.py
+pub mod crystal_canonical;
+pub mod reg16_3_ext;
+pub mod crystal_ipc;
+pub mod rns_afwd;
+pub mod cyclotomic_exact;
+pub mod imasm_arith_bridge;
+pub mod encoding_order_observable;
+pub mod protein_cm_refine;
+pub mod trilattice_ym;
+pub mod codex_fibonacci_residual;
+pub mod cyc40_unified;

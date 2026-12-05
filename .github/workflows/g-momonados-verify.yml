@@ -1,0 +1,30 @@
+name: G-mOMonadOS Hosted Modules & Invariants
+
+on: [push, pull_request]
+
+jobs:
+  verify-g-momonados-modules:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Run hosted crate tests when sibling Vox is present, else standalone unit checks (-D warnings)
+        run: |
+          if [ -d ../Vox ]; then
+            cargo test --features hosted --lib crystal_canonical
+            cargo test --features hosted --lib reg16_3_ext
+            cargo test --features hosted --lib crystal_ipc
+            cargo test --features hosted --lib rns_afwd
+            cargo test --features hosted --lib cyclotomic_exact
+            cargo test --features hosted --lib imasm_arith_bridge
+            cargo test --features hosted --lib encoding_order_observable
+            cargo test --features hosted --lib protein_cm_refine
+          else
+            rustc --test src/crystal_canonical.rs -D warnings -o /tmp/t_crys && /tmp/t_crys
+            rustc --test src/reg16_3_ext.rs -D warnings -o /tmp/t_reg16 && /tmp/t_reg16
+            rustc --test src/crystal_ipc.rs -D warnings -o /tmp/t_ipc && /tmp/t_ipc
+            rustc --test src/rns_afwd.rs -D warnings -o /tmp/t_rns && /tmp/t_rns
+            rustc --test src/cyclotomic_exact.rs -D warnings -o /tmp/t_cyc && /tmp/t_cyc
+            rustc --test src/imasm_arith_bridge.rs -D warnings -o /tmp/t_imasm && /tmp/t_imasm
+            rustc --test src/protein_cm_refine.rs -D warnings -o /tmp/t_prot && /tmp/t_prot
+          fi

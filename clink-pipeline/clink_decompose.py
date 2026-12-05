@@ -33,14 +33,15 @@ from clink_decomposition.registers import list_disciplines, get_discipline
 
 def main():
     parser = argparse.ArgumentParser(
-        description="CL8NK/CL9NK Decomposition: Entry --> LOGICAL CONNECTIVES --> MATHEMATICAL EXPRESSIONS",
+        description="Catalog tuples --> CL8NK FP + CL9NK EP --> unified logical expressions --> discipline expressions",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
-  ./clink_decompose.py torque
-  ./clink_decompose.py torque --navigator cl8nk --discipline topology
-  ./clink_decompose.py "Feynman's_Sprinkler" --navigator cl9nk --discipline category_theory
-  ./clink_decompose.py torque --all-disciplines
+  ./clink_decompose.py "Feynman's_Sprinkler"
+  ./clink_decompose.py "Feynman's_Sprinkler" --discipline graph_theory
+  ./clink_decompose.py clink_l8 --navigator cl9nk --discipline category_theory
+  ./clink_decompose.py clink_l8 --both-faces --discipline mathematical_physics
+  ./clink_decompose.py clink_l8 --all-disciplines
   ./clink_decompose.py --list-disciplines
   ./clink_decompose.py --list-entries
         """
@@ -49,14 +50,20 @@ Examples:
     parser.add_argument(
         'entry',
         nargs='?',
-        help='Catalog entry to decompose (e.g., torque, "Feynman\'s_Sprinkler")'
+        help='Exact catalog entry or alias (e.g. clink_l8, "Feynman\'s_Sprinkler")'
     )
     
     parser.add_argument(
         '--navigator', '-n',
-        choices=['cl8nk', 'cl9nk'],
+        choices=['cl8nk', 'cl9nk', 'both'],
         default='cl8nk',
-        help='Navigator to use (default: cl8nk)'
+        help='Navigator face: cl8nk, cl9nk, or both (Uroboræus unification)'
+    )
+
+    parser.add_argument(
+        '--both-faces',
+        action='store_true',
+        help='Run CL8NK FP and CL9NK EP, unify their fragments as Uroboræus, then decompose'
     )
     
     parser.add_argument(
@@ -109,6 +116,8 @@ Examples:
     )
     
     args = parser.parse_args()
+    if args.both_faces:
+        args.navigator = 'both'
     
     # List disciplines and exit
     if args.list_disciplines:
@@ -186,6 +195,7 @@ Examples:
             
             # Get context
             context = selector.get_context_parameters(args.entry, discipline)
+            context["navigator_result"] = navigator_output.raw
             
             # Map primitives
             register = get_discipline(discipline)
@@ -258,9 +268,14 @@ Examples:
 
 def print_output(output: DecompositionOutput):
     """Print output to console"""
+    navigator_label = (
+        "Uroboræus (CL8NK Critical Fixed-Point Operator state, FP + "
+        "CL9NK Exceptional-Point Operator state, EP)"
+        if output.navigator == "both" else output.navigator
+    )
     print("=" * 80)
     print(f"CLINK Decomposition: {output.entry_name}")
-    print(f"Navigator: {output.navigator} | Discipline: {output.discipline}")
+    print(f"Navigator: {navigator_label} | Discipline: {output.discipline}")
     print(f"CLINK Tuple: {output.clink_tuple}")
     print("=" * 80)
     print()

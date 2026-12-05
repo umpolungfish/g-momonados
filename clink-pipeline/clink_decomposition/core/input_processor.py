@@ -1,9 +1,13 @@
 """
-Input Processor: Directly imports and uses CL8NK/CL9NK navigators
+Input Processor: imports and runs the CL8NK/CL9NK navigators
+
+The navigators are vendored in ``clink_decomposition.navigators`` so the
+distribution is self-contained; the live imscribing_grammar tree is used as
+a fallback import location.
 """
 
 import sys
-import os
+from importlib import import_module
 from typing import Optional, List, Dict, Any
 
 
@@ -24,6 +28,7 @@ class NavigatorOutput:
         tier: Optional[str] = None,
         distance: Optional[float] = None,
         full_output: str = "",
+        raw: Optional[Dict[str, Any]] = None,
         reference_tuple: Optional[str] = None,
         match_count: Optional[int] = None,
         close_count: Optional[int] = None,
@@ -38,7 +43,9 @@ class NavigatorOutput:
         self.tier = tier
         self.distance = distance
         self.full_output = full_output
-        self.reference_tuple = reference_tuple
+        # Raw navigator result dict: carries per-primitive fragments,
+        # proximities, conflicts, and promotions for composition
+        self.raw = raw or {}
         self.match_count = match_count
         self.close_count = close_count
         self.distant_count = distant_count
@@ -53,40 +60,46 @@ class InputProcessor:
     """
     
     def __init__(
-        self, 
+        self,
         cl8nk_module: Optional[str] = None,
         cl9nk_module: Optional[str] = None
     ):
-        # Add the imscribing_grammar directory to the path
+        # Vendored navigators are canonical; live tree is the fallback
         imscribing_path = "/home/mrnob0dy666/imsgct/imscribing_grammar"
         if imscribing_path not in sys.path:
-            sys.path.insert(0, imscribing_path)
-        
-        # Store module paths
+            sys.path.append(imscribing_path)
+
         self.cl8nk_module_path = cl8nk_module or "navigators.cl8nk_navigator"
         self.cl9nk_module_path = cl9nk_module or "navigators.cl9nk_navigator"
-        
+
         # Lazy-loaded modules
         self._cl8nk_module = None
         self._cl9nk_module = None
-    
+
+    def _import_module(self, fallback_name: str):
+        """Import a navigator module: vendored first, then the live tree."""
+        try:
+            return import_module(f"clink_decomposition.navigators.{fallback_name}")
+        except ImportError:
+            return import_module(f"navigators.{fallback_name}")
+
     def _get_cl8nk_module(self):
         """Lazy load the CL8NK navigator module"""
         if self._cl8nk_module is None:
             try:
-                from navigators import cl8nk_navigator as mod
+                mod = self._import_module("cl8nk_navigator")
                 self._cl8nk_module = mod
                 # Initialize the catalog
                 mod.load_catalog()
             except ImportError as e:
                 raise RuntimeError(f"Cannot import CL8NK navigator: {e}")
         return self._cl8nk_module
-    
+
     def _get_cl9nk_module(self):
         """Lazy load the CL9NK navigator module"""
         if self._cl9nk_module is None:
             try:
-                from navigators import cl9nk_navigator as mod
+                mod = self._import_module("cl9nk_navigator")
                 self._cl9nk_module = mod
                 # Initialize the catalog
                 mod.load_catalog()
@@ -105,25 +118,105 @@ class InputProcessor:
         Returns:
             NavigatorOutput with structured results
         """
-        if navigator not in ["cl8nk", "cl9nk"]:
-            raise ValueError(f"Navigator must be 'cl8nk' or 'cl9nk', got '{navigator}'")
-        
+        if navigator not in ["cl8nk", "cl9nk", "both"]:
+            raise ValueError(
+                f"Navigator must be 'cl8nk', 'cl9nk', or 'both', got '{navigator}'"
+            )
+
         try:
-            if navigator == "cl8nk":
-                mod = self._get_cl8nk_module()
-                result = mod.action_entry(entry_name)
-            else:
-                mod = self._get_cl9nk_module()
-                result = mod.action_entry(entry_name)
+            # Resolve the catalog entry once. Both operators receive this same
+            # catalog tuple object; neither face performs a second name lookup.
+            # Resolution is exact (name or declared alias). The navigator's
+            # substring fallback is a query convenience, not an entry binding:
+            # accepting it would silently decompose a different catalog tuple.
+            catalog_module = self._get_cl8nk_module()
+            catalog_module.load_catalog()
+            key = entry_name.lower()
+            alias = getattr(catalog_module, "ALIASES", {}).get(key)
+            index = getattr(catalog_module, "CATALOG_INDEX", {})
+            exact = alias if alias in index else (
+                entry_name if entry_name in index else next(
+                    (name for name in index if name.lower() == key), None
+                )
+            )
+            if exact is None:
+                near = sorted(name for name in index if key in name.lower())[:8]
+                hint = f" Did you mean: {', '.join(near)}?" if near else ""
+                raise ValueError(
+                    f"System '{entry_name}' is not an exact catalog entry or alias.{hint}"
+                )
+            sys_info = catalog_module.resolve_system(exact)
+            if sys_info is None:
+                raise ValueError(f"System '{entry_name}' was not found in the catalog")
+            tuple_data = sys_info.get("tuple")
+            if not isinstance(tuple_data, dict) or not tuple_data:
+                raise ValueError(f"Catalog entry '{entry_name}' has no readable tuple")
+            canonical_name = sys_info.get("name", entry_name)
+            description = sys_info.get("description", "")
+
+            faces_to_run = ("cl8nk", "cl9nk") if navigator == "both" else (navigator,)
+            face_outputs = {}
+            for face in faces_to_run:
+                module = (
+                    self._get_cl8nk_module()
+                    if face == "cl8nk"
+                    else self._get_cl9nk_module()
+                )
+                # Pass the exact resolved tuple to the face formula generator.
+                result = module.generate_formula(tuple_data, canonical_name)
+                if result.get("status") == "error":
+                    raise RuntimeError(result.get("message", "formula generation failed"))
+                # Preserve the selected input verbatim for downstream comparison.
+                result["tuple"] = tuple_data
+                result["status"] = "ok"
+                result["description"] = description
+                face_outputs[face] = self._parse_result(
+                    canonical_name, face, result
+                )
         except Exception as e:
-            raise RuntimeError(f"Navigator {navigator} failed for entry '{entry_name}': {e}")
-        
-        # Handle error status
-        if result.get("status") == "error":
-            raise RuntimeError(f"Navigator {navigator} error: {result.get('message', 'Unknown error')}")
-        
-        # Parse the result into NavigatorOutput
-        return self._parse_result(entry_name, navigator, result)
+            raise RuntimeError(
+                f"Navigator {navigator} failed for entry '{entry_name}': {e}"
+            ) from e
+
+        if navigator == "both":
+            faces = face_outputs
+            promoted = [
+                f"{face.upper()}:{atom}"
+                for face, output in faces.items()
+                for atom in output.promoted_atoms
+            ]
+            raw_faces = {face: output.raw for face, output in faces.items()}
+            face_metrics = {
+                face: {"tier": output.tier, "distance": output.distance}
+                for face, output in faces.items()
+            }
+            description = next(
+                (raw.get("description") for raw in raw_faces.values()
+                 if raw.get("description")), entry_name
+            )
+            return NavigatorOutput(
+                entry_name=canonical_name,
+                navigator="both",
+                clink_tuple="\n".join(
+                    f"{face.upper()}: {output.clink_tuple}"
+                    for face, output in faces.items()
+                ),
+                primitives=list(range(len(PRIMITIVE_SYMBOLS))),
+                primitive_symbols=list(PRIMITIVE_SYMBOLS),
+                promoted_atoms=promoted,
+                tier=" / ".join(
+                    f"{face.upper()} {output.tier or 'unknown'}"
+                    for face, output in faces.items()
+                ),
+                raw={
+                    "faces": raw_faces,
+                    "face_metrics": face_metrics,
+                    "description": description,
+                    "catalog_tuple": tuple_data,
+                },
+                full_output=str(raw_faces),
+            )
+        return face_outputs[navigator]
     
     def _parse_result(
         self, 
@@ -196,6 +289,7 @@ class InputProcessor:
             tier=tier,
             distance=float(distance) if distance else None,
             full_output=str(result),
+            raw=result,
             reference_tuple=reference_tuple,
             match_count=int(match_count) if match_count else None,
             close_count=int(close_count) if close_count else None,
@@ -218,6 +312,11 @@ class InputProcessor:
     def list_entries(self, navigator: str = "cl8nk") -> List[str]:
         """List all catalog entries for a navigator"""
         try:
+            if navigator == "both":
+                return sorted(
+                    set(self.list_entries("cl8nk"))
+                    & set(self.list_entries("cl9nk"))
+                )
             if navigator == "cl8nk":
                 mod = self._get_cl8nk_module()
             else:

@@ -493,7 +493,10 @@ impl Kernel {
     }
 
     /// Continuous execution. Returns when halted or should_stop() true.
+    /// Arming the escape watch here covers every caller: run, boot, novel,
+    /// shunt and any nested re-entry loop.
     pub fn run_continuous<F: FnMut() -> bool>(&mut self, mut should_stop: F) -> u64 {
+        let _esc = crate::interrupts::watch_guard();
         let start = self.tick_count;
         while !self.halted && !should_stop() {
             self.tick();

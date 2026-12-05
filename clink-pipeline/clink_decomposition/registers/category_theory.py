@@ -114,8 +114,8 @@ class CategoryTheoryRegister(DisciplineRegister):
             
             # ⊙: Criticality - closed category
             8: {
-                "conventional_math": r"\mathcal{C} \text{ closed} \land \text{CL}(\mathcal{C}, \mathcal{C}) = \mathcal{C}",
-                "lean_expression": "IsClosed C ∧ CL(C, C) = C",
+                "conventional_math": r"\\mathcal{C} \\text{ closed} \\land \\text{CL}(\\mathcal{C}, \\mathcal{C}) = \\mathcal{C} \\land \\mu\\circ\\delta = \\text{id}",
+                "lean_expression": "IsClosed C ∧ CL(C, C) = C and mu >>= delta = id",
                 "description": "C is a closed category with Frobenius structure (self-modeling)",
                 "promoted_atom": "PHI_C",
             },
@@ -188,6 +188,106 @@ class CategoryTheoryRegister(DisciplineRegister):
                 "discipline": "category_theory",
             }
         )
+    
+    def get_primitive_mappings(self) -> Dict[int, Dict[str, str]]:
+        """Get all primitive mappings for this discipline"""
+        return {
+            # ⊢: Dimensionality - terminal object
+            0: {
+                "conventional_math": r"\text{pt} \in \mathcal{C} \land \forall X \in \mathcal{C}. \exists ! \text{mor}(X, \text{pt})",
+                "lean_expression": "IsTerminal pt ∧ ∀ X : C, IsUnique (X.Hom pt)",
+                "description": "Terminal object pt with unique morphisms from all objects (dimensional)",
+                "promoted_atom": None,
+            },
+            
+            # ⊣: Topology - adjunction
+            1: {
+                "conventional_math": r"L \dashv R",
+                "lean_expression": "L ⊣ R",
+                "description": "L is left adjoint to R (branching topology)",
+                "promoted_atom": "HOLOBOUND",
+            },
+            
+            # ≻: Coupling - monad
+            2: {
+                "conventional_math": r"T: \\mathcal{C} \\to \\mathcal{C} \\land \\mu: T^2 \\to T \\land \\eta: I \\to T",
+                "lean_expression": "Monad T",
+                "description": "T is a monad with unit η and multiplication μ (supervenience)",
+                "promoted_atom": "LR_DUAL",
+            },
+            
+            # ≺: Parity - duality
+            3: {
+                "conventional_math": r"C^{op}",
+                "lean_expression": "Cᵒᵖ",
+                "description": "Opposite category (no symmetry -> duality)",
+                "promoted_atom": None,
+            },
+            
+            # ⋈: Fidelity - epimorphism
+            4: {
+                "conventional_math": r"f: X \\to Y \\land \\text{epi}(f)",
+                "lean_expression": "Epi f",
+                "description": "f is an epimorphism (classical/deterministic)",
+                "promoted_atom": "PM_Z2",
+            },
+            
+            # ⊤: Kinetics - limit
+            5: {
+                "conventional_math": r"\\lim_{\\leftarrow} D \\land \\text{open}(\\lim)",
+                "lean_expression": "IsLimit D ∧ IsOpen (lim D)",
+                "description": "Limit of diagram D is open (slow near-equilibrium)",
+                "promoted_atom": None,
+            },
+            
+            # ∈: Cardinality - representable
+            6: {
+                "conventional_math": r"h_X: \\mathcal{C} \\to \\text{Set} \\land \\text{rep}(h_X)",
+                "lean_expression": "Representable h_X",
+                "description": "h_X is a representable functor (maximal cardinality)",
+                "promoted_atom": "HOLOGRAPHIC_STATE",
+            },
+            
+            # ∋: Composition - functor category
+            7: {
+                "conventional_math": r"\[\\mathcal{C}, \\mathcal{D}\]",
+                "lean_expression": "Functor C D",
+                "description": "Functor category from C to D (broadcast composition)",
+                "promoted_atom": "BROADCAST_TRANSCENDENCE",
+            },
+            
+            # ⊙: Criticality - closed category
+            8: {
+                "conventional_math": r"\\mathcal{C} \\text{ closed} \\land \\text{CL}(\\mathcal{C}, \\mathcal{C}) = \\mathcal{C} \\land \\mu\\circ\\delta = \\text{id}",
+                "lean_expression": "IsClosed C ∧ CL(C, C) = C and mu >>= delta = id",
+                "description": "C is a closed category with Frobenius structure (self-modeling)",
+                "promoted_atom": "PHI_C",
+            },
+            
+            # ⊥: Chirality - involution
+            9: {
+                "conventional_math": r"\\exists F: \\mathcal{C} \\to \\mathcal{C} \\land F \\circ F \\cong \\text{id}",
+                "lean_expression": "∃ F : C ⥤ C, F ∘ F ≅ 𝟭 C",
+                "description": "Involution functor on C (one-step chirality)",
+                "promoted_atom": "ETERNAL_FIXEDPOINT",
+            },
+            
+            # ⊞: Stoichiometry - monoidal category
+            10: {
+                "conventional_math": r"\\mathcal{C} \\text{ monoidal} \\land \\otimes: \\mathcal{C} \\times \\mathcal{C} \\to \\mathcal{C}",
+                "lean_expression": "MonoidalCategory C",
+                "description": "C is a monoidal category (homogeneous)",
+                "promoted_atom": None,
+            },
+            
+            # ⊡: Winding - colimit
+            11: {
+                "conventional_math": r"\\text{colim} \\mathbb{N} \\cong X",
+                "lean_expression": "IsColimit ℕ ≅ X",
+                "description": "X is the colimit of ℕ (trivial winding)",
+                "promoted_atom": "ZWIND",
+            },
+        }
     
     def to_lean_imports(self) -> List[str]:
         return [

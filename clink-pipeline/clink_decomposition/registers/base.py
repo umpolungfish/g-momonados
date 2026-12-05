@@ -48,6 +48,57 @@ class DisciplineRegister(ABC):
     def map_all_primitives(self, context: Optional[Dict] = None) -> List:
         """Map all 12 primitives"""
         return [self.map_primitive(i, context) for i in range(12)]
+
+    def logical_atom_mappings(self) -> Dict[str, dict]:
+        """Exact CL8NK/CL9NK atom-to-expression map for this register.
+
+        Each navigator atom is translated from its unique formula through this
+        register's selected semantic language. An absent key is an unmapped
+        atom, never a request to substitute a primitive-level template.
+        """
+        from ..core.atom_catalog import logical_mapping_catalog
+        from ..core.emit_lean import render_formula_expression
+        from ..core.fragment_language import parse
+        from ..core.semantics_registry import get_semantics
+
+        semantics = get_semantics(self.get_name())
+        if semantics is None:
+            return {}
+        mappings: Dict[str, dict] = {}
+        def add_mapping(key, row, label=""):
+            source = row.source
+            primitive = row.primitive
+            from ..registers.discipline_template import PRIMITIVE_SYMBOLS
+            primitive_mapping = self.map_primitive(PRIMITIVE_SYMBOLS.index(primitive))
+            expression = render_formula_expression(source, parse(source), semantics)
+            mappings[key] = {
+                "label": label,
+                "formula": expression,
+                # The expression for an atom is the complete formula rendered
+                # in the selected register's language. A primitive-level
+                # template alone is shared by every glyph on that axis and
+                # loses the distinction the navigator tuple carries.
+                "register_expression": expression,
+                "primitive_expression": primitive_mapping.lean_expression,
+                "primitive_conventional": primitive_mapping.conventional_math,
+                "primitive": primitive,
+                "navigator": row.navigator,
+                "glyph": row.glyph,
+                "source": source,
+            }
+
+        for key, row in logical_mapping_catalog().items():
+            add_mapping(key, row, row.label or key)
+        return mappings
+
+    def map_logical_atom(self, atom: str) -> dict:
+        mappings = self.logical_atom_mappings()
+        try:
+            return mappings[atom]
+        except KeyError as exc:
+            raise KeyError(
+                f"{self.get_name()} has no exact logical-atom mapping for {atom!r}"
+            ) from exc
     
     @abstractmethod
     def compose_expression(self, mappings: List):

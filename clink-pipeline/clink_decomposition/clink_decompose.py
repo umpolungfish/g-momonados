@@ -5,17 +5,19 @@ CL8NK/CL9NK Decomposition System
 Entry ---CL8|9NK---> LOGICAL CONNECTIVES ---DECOMPOSE---> MATHEMATICAL EXPRESSIONS
 
 Usage:
-    clink-decompose <entry> [--navigator cl8nk|cl9nk] [--discipline <discipline>] [--output <format>] [--output-dir <dir>]
+    clink-decompose <entry> [--navigator cl8nk|cl9nk|both] [--discipline <discipline>] [--output <format>] [--output-dir <dir>]
 """
 
 import argparse
 import sys
 import os
+import json
 from datetime import datetime
 from typing import Optional, List
 
 # Add parent directory to path for imports
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'imscribing_grammar'))
 
 # Import from absolute paths
 from clink_decomposition.core.input_processor import InputProcessor, NavigatorOutput
@@ -26,16 +28,39 @@ from clink_decomposition.validation.validator import Validator
 from clink_decomposition.registers import list_disciplines, get_discipline
 
 
+def list_catalog_entries():
+    """Load catalog entries from ~/.imscrbgrmr/catalog.json"""
+    catalog_path = os.path.expanduser("~/.imscrbgrmr/catalog.json")
+    if not os.path.isfile(catalog_path):
+        print(f"Warning: Catalog not found at {catalog_path}", file=sys.stderr)
+        return []
+    try:
+        with open(catalog_path, 'r') as f:
+            data = json.load(f)
+        if isinstance(data, list):
+            return [entry.get('name', '') for entry in data if entry.get('name')]
+        elif isinstance(data, dict) and 'imscriptions' in data:
+            return [entry.get('name', '') for entry in data['imscriptions'] if entry.get('name')]
+        elif isinstance(data, dict):
+            return list(data.keys())
+        else:
+            return []
+    except Exception as e:
+        print(f"Error loading catalog: {e}", file=sys.stderr)
+        return []
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="CL8NK/CL9NK Decomposition: Entry --> LOGICAL CONNECTIVES --> MATHEMATICAL EXPRESSIONS",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
-  clink-decompose torque
-  clink-decompose torque --navigator cl8nk --discipline topology
-  clink-decompose "Feynman's_Sprinkler" --navigator cl9nk --discipline category_theory
-  clink-decompose torque --all-disciplines
+  clink-decompose "Feynman's_Sprinkler"
+  clink-decompose "Feynman's_Sprinkler" --discipline graph_theory
+  clink-decompose clink_l8 --navigator cl9nk --discipline category_theory
+  clink-decompose clink_l8 --navigator both --discipline mathematical_physics
+  clink-decompose clink_l8 --all-disciplines
   clink-decompose --list-disciplines
   clink-decompose --list-entries
         """
@@ -44,12 +69,12 @@ Examples:
     parser.add_argument(
         'entry',
         nargs='?',
-        help='Catalog entry to decompose (e.g., torque, "Feynman\'s_Sprinkler")'
+        help='Exact catalog entry or alias (e.g. clink_l8, "Feynman\'s_Sprinkler")'
     )
     
     parser.add_argument(
         '--navigator', '-n',
-        choices=['cl8nk', 'cl9nk'],
+        choices=['cl8nk', 'cl9nk', 'both'],
         default='cl8nk',
         help='Navigator to use (default: cl8nk)'
     )
@@ -86,6 +111,12 @@ Examples:
     )
     
     parser.add_argument(
+        '--list-entries',
+        action='store_true',
+        help='List available catalog entries and exit'
+    )
+    
+    parser.add_argument(
         '--validate',
         action='store_true',
         help='Run validation checks on output'
@@ -104,6 +135,16 @@ Examples:
         print("Available disciplines:")
         for d in list_disciplines():
             print(f"  - {d}")
+        sys.exit(0)
+    
+    # List catalog entries and exit
+    if args.list_entries:
+        entries = list_catalog_entries()
+        print(f"Available catalog entries ({len(entries)}):")
+        for entry in entries[:100]:  # Show first 100
+            print(f"  - {entry}")
+        if len(entries) > 100:
+            print(f"  ... and {len(entries) - 100} more")
         sys.exit(0)
     
     # Check if entry is provided
@@ -162,8 +203,10 @@ Examples:
             if args.verbose:
                 print(f"\nStep 2-4: Decomposing for discipline '{discipline}'...")
             
-            # Get context
+            # Get context and attach the navigator result so that every
+            # primitive mapping is realized for this specific entry
             context = selector.get_context_parameters(args.entry, discipline)
+            context["navigator_result"] = navigator_output.raw
             
             # Map primitives
             register = get_discipline(discipline)

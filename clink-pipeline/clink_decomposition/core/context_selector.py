@@ -38,6 +38,7 @@ class ContextSelector:
     NAVIGATOR_DISCIPLINE_PREFERENCES: Dict[str, List[str]] = {
         "cl8nk": ["topology", "category_theory", "set_theory", "group_theory"],
         "cl9nk": ["category_theory", "topology", "set_theory", "differential_geometry"],
+        "both": ["category_theory", "topology", "set_theory", "group_theory", "differential_geometry"],
     }
     
     def select_discipline(

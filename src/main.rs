@@ -73,6 +73,11 @@ mod gpu_graph;
 mod word_nesting;
 mod token_refinement;
 mod factor_relation;
+mod tribraid9393;
+mod caustic_factor;
+mod horn_factor4;
+#[cfg(feature = "hosted")]
+mod joint_phase;
 #[cfg(feature = "hosted")]
 mod gpu_factor;
 #[cfg(feature = "hosted")]
@@ -664,6 +669,12 @@ fn main() {
     if argv.first().map(String::as_str) == Some("vox-factor") {
         std::process::exit(run_vox_factor(&argv[1..]));
     }
+    if argv.first().map(String::as_str) == Some("tribraid") {
+        std::process::exit(tribraid9393::run(&argv[1..]));
+    }
+    if argv.first().map(String::as_str) == Some("caustic") {
+        std::process::exit(caustic_factor::run(&argv[1..]));
+    }
     if matches!(argv.first().map(String::as_str), Some("gfe-factor" | "geometer-factor")) {
         std::process::exit(run_geometer_factor(&argv[1..]));
     }
@@ -691,6 +702,22 @@ fn main() {
         if head == "horn_factor" {
             let args: Vec<_> = argv[1..].iter().map(String::as_str).collect();
             match g_momonados::horn_torus_carrier::run(&args) {
+                Ok((report, produced)) => { print!("{report}"); if !produced { std::process::exit(3); } },
+                Err(error) => { eprintln!("{error}"); std::process::exit(2); },
+            }
+            return;
+        }
+        if head == "horn_factor4" {
+            let args: Vec<_> = argv[1..].iter().map(String::as_str).collect();
+            match horn_factor4::run(&args) {
+                Ok((report, produced)) => { print!("{report}"); if !produced { std::process::exit(3); } },
+                Err(error) => { eprintln!("{error}"); std::process::exit(2); },
+            }
+            return;
+        }
+        if head == "joint_phase" {
+            let args: Vec<_> = argv[1..].iter().map(String::as_str).collect();
+            match joint_phase::run(&args) {
                 Ok((report, produced)) => { print!("{report}"); if !produced { std::process::exit(3); } },
                 Err(error) => { eprintln!("{error}"); std::process::exit(2); },
             }

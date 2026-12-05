@@ -99,6 +99,12 @@ impl Drop for CommandVessel {
 /// Returns true when a byte stayed inside the currently admitted command.
 #[cfg(feature = "hosted")]
 pub fn capture_byte(byte: u8) -> bool {
+    if live_display_on() {
+        // A live display loop owns the terminal right now: its paint must
+        // reach the screen while the user watches, not after the loop ends.
+        // Bypass capture; the admiring vessel keeps only what ran outside.
+        return false;
+    }
     ACTIVE.with(|slot| {
         if let Some(active) = slot.borrow_mut().last_mut() {
             active.output.push(byte);
@@ -109,6 +115,23 @@ pub fn capture_byte(byte: u8) -> bool {
     })
 }
 
+#[cfg(feature = "hosted")]
+thread_local! {
+    static LIVE_DISPLAY: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
+}
+
+/// Live display loops (watch HUD, run) call this through the escape watch
+/// guard: on during the loop, restored off when it closes.
+#[cfg(feature = "hosted")]
+pub fn set_live_display(on: bool) {
+    LIVE_DISPLAY.with(|slot| slot.set(on));
+}
+
+#[cfg(feature = "hosted")]
+fn live_display_on() -> bool {
+    LIVE_DISPLAY.with(|slot| slot.get())
+}
+
 #[cfg(not(feature = "hosted"))]
 pub fn capture_byte(_byte: u8) -> bool { false }
 
@@ -116,6 +139,9 @@ pub fn capture_byte(_byte: u8) -> bool { false }
 /// an IMASM-lifted binary runs inside a command vessel.
 #[cfg(feature = "hosted")]
 pub fn capture_bytes(bytes: &[u8]) -> bool {
+    if live_display_on() {
+        return false;
+    }
     ACTIVE.with(|slot| {
         if let Some(active) = slot.borrow_mut().last_mut() {
             active.output.extend_from_slice(bytes);

@@ -115,8 +115,8 @@ class SetTheoryRegister(DisciplineRegister):
             
             # ⊙: Criticality - self-modeling
             8: {
-                "conventional_math": r"V = L \land \mu \circ \delta = \text{id}",
-                "lean_expression": "V = L ∧ μ ∘ δ = id",
+                "conventional_math": r"V = L \\land \\mu \\circ \\delta = \\text{id}",
+                "lean_expression": "V = L ∧ μ ∘ δ = id and mu >>= delta = id",
                 "description": "Constructible universe with Frobenius identity (self-modeling criticality)",
                 "promoted_atom": "PHI_C",
             },
@@ -189,6 +189,106 @@ class SetTheoryRegister(DisciplineRegister):
                 "discipline": "set_theory",
             }
         )
+    
+    def get_primitive_mappings(self) -> Dict[int, Dict[str, str]]:
+        """Get all primitive mappings for this discipline"""
+        return {
+            # ⊢: Dimensionality - point in the universe
+            0: {
+                "conventional_math": r"x \in V \land \dim(V) = \omega",
+                "lean_expression": "x ∈ V ∧ dim V = ℵ₀",
+                "description": "x is an element of the set-theoretic universe V with infinite dimension",
+                "promoted_atom": None,
+            },
+            
+            # ⊣: Topology - directed graph
+            1: {
+                "conventional_math": r"\text{graph}(x) \land \text{branch}(x)",
+                "lean_expression": "IsDirectedGraph x",
+                "description": "x has branching graph topology (self-referential)",
+                "promoted_atom": "HOLOBOUND",
+            },
+            
+            # ≻: Coupling - supervenience
+            2: {
+                "conventional_math": r"x \subseteq y \land y \not\subseteq x",
+                "lean_expression": "x ⊂ y",
+                "description": "x is a proper subset of y (bidirectional feedback)",
+                "promoted_atom": "LR_DUAL",
+            },
+            
+            # ≺: Parity - no symmetry
+            3: {
+                "conventional_math": r"\neg\exists \text{sym}(x)",
+                "lean_expression": "¬ IsSymmetric x",
+                "description": "x has no symmetry (asymmetry)",
+                "promoted_atom": None,
+            },
+            
+            # ⋈: Fidelity - classical/deterministic
+            4: {
+                "conventional_math": r"P(x) \in \{0,1\} \land \text{det}(x)",
+                "lean_expression": "(x = 0 ∨ x = 1) ∧ IsDeterministic x",
+                "description": "x is classical (0 or 1) and deterministic",
+                "promoted_atom": "PM_Z2",
+            },
+            
+            # ⊤: Kinetics - slow near-equilibrium
+            5: {
+                "conventional_math": r"\tau \gg T \land \text{eq}(x) \land \text{gate\_open}(x)",
+                "lean_expression": "τ > T ∧ IsEquilibrium x ∧ GateIsOpen x",
+                "description": "Slow kinetics near equilibrium with open gate",
+                "promoted_atom": None,
+            },
+            
+            # ∈: Cardinality - maximal
+            6: {
+                "conventional_math": r"\forall y \subseteq x. \|y\| < \|x\|",
+                "lean_expression": "∀ y ⊂ x, Cardinal.mk y < Cardinal.mk x",
+                "description": "Maximal cardinality - every proper subset has smaller cardinality",
+                "promoted_atom": "HOLOGRAPHIC_STATE",
+            },
+            
+            # ∋: Composition - covering
+            7: {
+                "conventional_math": r"\bigcup x = V",
+                "lean_expression": "⋃₀ x = V",
+                "description": "x covers the universe (broadcast composition)",
+                "promoted_atom": "BROADCAST_TRANSCENDENCE",
+            },
+            
+            # ⊙: Criticality - self-modeling
+            8: {
+                "conventional_math": r"V = L \land \mu \circ \delta = \text{id} \land \mu\\circ\\delta = \\text{id}",
+                "lean_expression": "V = L ∧ μ ∘ δ = id and mu >>= delta = id",
+                "description": "Constructible universe with Frobenius identity (self-modeling criticality)",
+                "promoted_atom": "PHI_C",
+            },
+            
+            # ⊥: Chirality - involution
+            9: {
+                "conventional_math": r"\exists f. f: x \to x \land f \circ f = \text{id}",
+                "lean_expression": "∃ f : x → x, f ∘ f = id",
+                "description": "x admits an involution (one-step chirality)",
+                "promoted_atom": "ETERNAL_FIXEDPOINT",
+            },
+            
+            # ⊞: Stoichiometry - homogeneous
+            10: {
+                "conventional_math": r"\forall a,b \in x. \text{type}(a) = \text{type}(b)",
+                "lean_expression": "∀ a b ∈ x, type a = type b",
+                "description": "All elements of x have the same type (homogeneous)",
+                "promoted_atom": None,
+            },
+            
+            # ⊡: Winding - well-founded
+            11: {
+                "conventional_math": r"\text{wf}(x)",
+                "lean_expression": "WellFounded x",
+                "description": "x is well-founded (extended pre-order)",
+                "promoted_atom": "ZWIND",
+            },
+        }
     
     def to_lean_imports(self) -> List[str]:
         return [
