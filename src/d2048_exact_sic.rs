@@ -118,10 +118,15 @@ fn gcd_i64(a: i64, b: i64) -> i64 {
 
 // -- The exact Stark unit for d=2048 --
 
+/// d = 2048, the SIC-POVM dimension at which the Stark unit is extracted.
+pub const D2048_D: u32 = 2048;
+
 /// The discriminant m_d = (d-3)(d+1) = 4190205 = 3*5*409*683.
-pub const D2048_MD: i64 = 4_190_205;
+/// Computed from d at compile time rather than restated.
+pub const D2048_MD: i64 = ((D2048_D - 3) * (D2048_D + 1)) as i64;
 /// d-1 = 2047 (coefficient in the fundamental unit formula).
-pub const D2048_N: i64 = 2047;
+/// Computed from d at compile time rather than restated.
+pub const D2048_N: i64 = (D2048_D - 1) as i64;
 
 /// The fundamental unit (large embedding): epsilon = (2047 + sqrt(4190205)) / 2.
 /// This is the EXACT algebraic representation -- no f64, no approximation.
@@ -136,14 +141,16 @@ pub fn stark_unit_d2048_small() -> QuadElem {
     QuadElem::from_frac(D2048_N, -1, 2, D2048_MD)
 }
 
-/// Generator g3: (sqrt(md) - 2045) / 2, norm = -(d-3) = -2045.
+/// Generator g3: (sqrt(md) - (d-3)) / 2, norm = -(d-3).
+/// d-3 = 2045 is computed from d at compile time.
 pub fn generator_g3() -> QuadElem {
-    QuadElem::from_frac(-2045, 1, 2, D2048_MD)
+    QuadElem::from_frac(-((D2048_D - 3) as i64), 1, 2, D2048_MD)
 }
 
-/// Generator g4: (2049 - sqrt(md)) / 2, norm = d+1 = 2049.
+/// Generator g4: ((d+1) - sqrt(md)) / 2, norm = d+1.
+/// d+1 = 2049 is computed from d at compile time.
 pub fn generator_g4() -> QuadElem {
-    QuadElem::from_frac(2049, -1, 2, D2048_MD)
+    QuadElem::from_frac((D2048_D + 1) as i64, -1, 2, D2048_MD)
 }
 
 // -- Welch saturation, verified against the recovered fiducial --

@@ -14,14 +14,18 @@
 use alloc::string::String;
 
 pub const D: u32 = 2048;
-pub const M_D: u64 = 4_190_205; // (d+1)(d-3) = 3*5*409*683
+/// The discriminant m_d = (d-3)(d+1) = 4190205 = 3*5*409*683.
+/// Computed from d at compile time rather than restated.
+pub const M_D: u64 = (D as u64 - 3) * (D as u64 + 1);
 pub const HILBERT_CLASS_NO: u32 = 64;
 pub const RAY_CLASS_ORDER: u64 = 1 << 27;
 pub const MODULI_FIELD_DEG_Q: u64 = 1 << 27;
 pub const INDEPENDENT_MODULI: u32 = 1024;
 
 pub const REDEI_D1: u32 = 409;
-pub const REDEI_D2: u32 = 10_245; // 3*5*683
+/// Redei second discriminant: 3*5*683 = 10245. Computed from its prime
+/// factors rather than restated as a single number.
+pub const REDEI_D2: u32 = 3 * 5 * 683;
 pub const SPURIOUS_RESIDUAL: &str = "3.87e-3";
 
 // C16 verified 2026-07-07 (tower_step6_c16.gp + run_tower_d2048.sh 16)

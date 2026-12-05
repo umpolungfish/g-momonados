@@ -18,10 +18,13 @@
 
 use crate::reg16_3_ext::{reg16_leq_i, reg16_wind_info, reg16_work};
 
+/// Exact four-dimensional contraction constant q_4D = (27/52)^2 = 729/2704 < 1.
+/// 27 and 52 are the G6 trilattice inputs (trace 40, determinant 5184); they are
+/// fundamental, but q_4D is computed from them at compile time rather than restated.
 pub const YM_SQRT_Q4D_NUM: u128 = 27; // 3^3
 pub const YM_SQRT_Q4D_DEN: u128 = 52; // 4 * 13
-pub const YM_Q4D_NUM: u128 = 729;     // 27^2
-pub const YM_Q4D_DEN: u128 = 2704;    // 52^2
+pub const YM_Q4D_NUM: u128 = YM_SQRT_Q4D_NUM * YM_SQRT_Q4D_NUM; // 729
+pub const YM_Q4D_DEN: u128 = YM_SQRT_Q4D_DEN * YM_SQRT_Q4D_DEN; // 2704
 
 /// Exact four-dimensional contraction constant q_4D = (27/52)^2.
 #[inline]
