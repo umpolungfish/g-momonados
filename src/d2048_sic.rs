@@ -15,7 +15,10 @@ use alloc::string::String;
 
 pub const D: u32 = 2048;
 /// The discriminant m_d = (d-3)(d+1) = 4190205 = 3*5*409*683.
-/// Computed from d at compile time rather than restated.
+/// Computed from d at compile time rather than restated; matches Lean's
+/// `Imscribing.NumberTheory.GeneralizedStarkCorrespondence`:
+/// `((2048 : ℝ) - 3) * ((2048 : ℝ) + 1) = 4190205` and
+/// `Imscribing.YangMills.StarkClassNumberLink.discr_F_eq_4190205`.
 pub const M_D: u64 = (D as u64 - 3) * (D as u64 + 1);
 pub const HILBERT_CLASS_NO: u32 = 64;
 pub const RAY_CLASS_ORDER: u64 = 1 << 27;
@@ -24,7 +27,10 @@ pub const INDEPENDENT_MODULI: u32 = 1024;
 
 pub const REDEI_D1: u32 = 409;
 /// Redei second discriminant: 3*5*683 = 10245. Computed from its prime
-/// factors rather than restated as a single number.
+/// factors rather than restated as a single number; the prime factors 3, 5,
+/// 409, 683 are the factorization of Lean's
+/// `Imscribing.YangMills.StarkClassNumberLink.discr_F_eq_4190205`
+/// (discriminant 4190205 = 3 × 5 × 409 × 683).
 pub const REDEI_D2: u32 = 3 * 5 * 683;
 pub const SPURIOUS_RESIDUAL: &str = "3.87e-3";
 

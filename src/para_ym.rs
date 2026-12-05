@@ -23,16 +23,21 @@ use crate::belnap::B4;
 
 /// Stage 1 constant: the four-dimensional contraction threshold
 /// q_4D = (27/52)^2 = 729/2704 < 1, reproduced from
-/// `Imscribing.YangMills.SpectralWeld.q4D`.
-/// 27 and 52 are the G6 trilattice inputs (trace 40, determinant 5184); they are
-/// fundamental, but q_4D is computed from them at compile time rather than restated.
+/// `Imscribing.YangMills.WeldSpectralBlock.q4D` (yang-mills-lean4), defined as
+/// `(27 / 52 : ℝ) ^ 2`. This Rust module computes `27²` and `52²` at compile
+/// time, matching Lean's `(27 / 52 : ℝ) ^ 2`. The base inputs 27 and 52 come
+/// from the G6 trilattice (trace 40, determinant 5184; see
+/// `p4rakernel/p4ramill/Imscribing/TrilatticeYM/FourCubeIntertwiner.G6_det`
+/// and `SICChannel.phiD_eigenvalues` eigenratio 1/7).
 pub const Q4D_SQRT_NUM: u128 = 27; // 3^3
 pub const Q4D_SQRT_DEN: u128 = 52; // 4 * 13
 pub const Q4D_NUM: u128 = Q4D_SQRT_NUM * Q4D_SQRT_NUM; // 729
 pub const Q4D_DEN: u128 = Q4D_SQRT_DEN * Q4D_SQRT_DEN; // 2704
 
 /// Stage 3 constant: kappa = 2 log(52/27) = -log(q_4D), from
-/// `Imscribing.YangMills.SpectralWeld.kappa`.
+/// `Imscribing.YangMills.WeldSpectralBlock.kappa` (yang-mills-lean4) and
+/// `Imscribing.TrilatticeYM.UnconditionalMassGap.kappa` (p4ramill), both
+/// defined as `2 * Real.log (52 / 27)`.
 pub const KAPPA_NUM: u128 = 2;
 pub const KAPPA_DEN: u128 = 1; // 2 * log(52/27) is transcendental; kept symbolic
 

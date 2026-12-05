@@ -12,17 +12,22 @@
 //!
 //! 2-part extraction (Galois embedding):
 //!   ψ_k = σ_k(ε)   (both real embeddings since D > 0)
-// The base field F = Q(sqrt(4190205)) has discriminant 4190205 = 3*5*409*683.
-// The two real embeddings are sigma_+(sqrt) = +sqrt and sigma_-(sqrt) = -sqrt.
-// For the fundamental unit epsilon = (2047 + sqrt(4190205))/2:
-//   sigma_+(epsilon) = (2047 + sqrt(4190205))/2  (the large unit, ~2046.9995)
-//   sigma_-(epsilon) = (2047 - sqrt(4190205))/2  (the small unit, ~0.0004885)
-//
-// The S-unit group generators for d=2048 at conductor 16 are:
-//   |epsilon_fund| ~ 1/d, 3, 5, |g3| = (sqrt(md) - 2045)/2 ~ 0.9995, |g4| = (2049 - sqrt(md))/2 ~ 1.0005
-//
-// Author: Math⊙perator (Lando⊗⊙perator team)
-// Date: 2026-08-06
+//!
+//! Lean declarations mirrored here:
+//!   `Imscribing.NumberTheory.StarkSunitD2048.starkSunitExponents` = [-1, 3, 2]
+//!   `Imscribing.Millennium.SunitBridge.d2048_ramified_sunit_data` verifies
+//!     starkSunitExponents = [-1, 3, 2], ramificationIndices = [16, 8],
+//!     numRamifiedPrimes = 2, and 8*3 + 16*2 = 56
+//!   `Imscribing.NumberTheory.GeneralizedStarkCorrespondence.epsilon_d2048`:
+//!     ((2048 : ℝ) - 3) * ((2048 : ℝ) + 1) = 4190205
+//!   `Imscribing.YangMills.StarkClassNumberLink.discr_F_eq_4190205`:
+//!     discriminant of ℚ(√4190205) = 4190205 = 3 × 5 × 409 × 683
+//!
+//! All Rust constants below are computed from d = 2048 at compile time rather
+//! than restated as literals, matching the Lean derivations above.
+//!
+//! Author: Math⊙perator (Lando⊗⊙perator team)
+//! Date: 2026-08-06
 
 #![allow(dead_code)]
 use alloc::string::String;
@@ -567,7 +572,9 @@ pub struct TwoPartExtraction {
     pub g3_exact: QuadElem,
     /// Generator g4 exact: (2049 - sqrt(md))/2
     pub g4_exact: QuadElem,
-    /// S-unit exponents [-1, 3, 2]
+    /// S-unit exponents [-1, 3, 2]; matches Lean's
+    /// `Imscribing.NumberTheory.StarkSunitD2048.starkSunitExponents` and the
+    /// verified `Imscribing.Millennium.SunitBridge.d2048_ramified_sunit_data`.
     pub exponents: [i64; 3],
     /// The monomial those exponents name, evaluated exactly: (a, b, c)
     pub monomial: (i128, i128, i128),

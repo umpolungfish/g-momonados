@@ -10,11 +10,17 @@
 //!   - SUClosure.lean                  — Z_N slice symmetry
 //!   - SpectralWeld / WeldSpectralBlock — n_0 blocking, q_4D
 //!
-//! Constants reproduced exactly from Lean:
-//!   q_4D = (27/52)^2 = 729/2704 < 1
-//!   kappa = 2 log(52/27) = -log(q_4D)
-//!   n_0(Δ) = ⌈κ/Δ⌉ + 1
-//!   α(β) = 18(1 - e^{-12β})
+//! Constants reproduced exactly from Lean declarations:
+//!   `Imscribing.TrilatticeYM.UnconditionalMassGap.q_4D`      = 729 / 2704
+//!   `Imscribing.TrilatticeYM.UnconditionalMassGap.kappa`     = 2 * Real.log (52 / 27)
+//!   `Imscribing.TrilatticeYM.YM_MassGap_Engine.q_transfer`   = 729 / 2704
+//!   `Imscribing.TrilatticeYM.YM_MassGap_Engine.mass_coeff`   = 2 * Real.log (52 / 27)
+//!
+//! Note: Lean itself states `q_4D` as the literal `729 / 2704`; this Rust module
+//! is more derived, computing `27²` and `52²` at compile time from the G6
+//! trilattice inputs 27 and 52 (trace 40, determinant 5184; see
+//! `FourCubeIntertwiner.G6_det` and `SICChannel.phiD_eigenvalues` eigenratio
+//! 1/7).
 
 use crate::reg16_3_ext::{reg16_leq_i, reg16_wind_info, reg16_work};
 
