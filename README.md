@@ -105,7 +105,7 @@ The 12 primitives of the Imscribing Grammar define a type space of 17,280,000 ad
 Address calculation:
 ```
 address = Σᵢ (index[i] × stride[i])
-strides = [5184000, 1728000, 576000, 144000, 48000, 12000, 4000, 800, 200, 50, 10, 1]
+strides = [4320000, 864000, 216000, 43200, 14400, 2880, 960, 240, 48, 12, 4, 1]
 ```
 
 ### The Frobenius Loop
@@ -519,6 +519,7 @@ Commands are organized by functional area. Each REPL command is admitted into th
 | `src/` | Rust runtime, REPL, trilattice, ABC, GPU, quantum modules |
 | `scripts/` | JSON-to-Lean certificate tooling and audits |
 | `docs/` | command and certificate documentation |
+| `gmo_docs/` | cross-cutting documentation, including RECENT_PROOFS_AND_SIC_WORK.md |
 | `measurements/` | GPU benchmark records |
 | `ob3ects/` | Generated ob3ect artifacts |
 | `examples/` | Example programs and use cases |
