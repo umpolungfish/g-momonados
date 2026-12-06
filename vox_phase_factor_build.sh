@@ -13,7 +13,7 @@ OUTPUT_MODULE="${3:-membranes/vox_phase_factor_$(date +%s).glyphs}"
 SEED_MODE="${4:-sweep}"
 SUPPORT_MODE="${5:-every}"
 NEST_DEPTH_DECIMAL="${6:-1}"
-VOX_BIN="${VOX_BIN:-/home/mrnob0dy666/imsgct/Vox/target/release/vox}"
+VOX_BIN="${VOX_BIN:-vox}"
 
 [[ "$N_DECIMAL" =~ ^[0-9]+$ && "$BASE_DECIMAL" =~ ^[0-9]+$ ]] || {
   echo 'N and phase base must be decimal integers' >&2

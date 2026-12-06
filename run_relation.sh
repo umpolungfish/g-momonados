@@ -2,9 +2,13 @@
 # Execute one relation without entering the boot or REPL presentation layers.
 set -euo pipefail
 cd "$(dirname "$0")"
-PROFILE="${PROFILE:-release}"
+
+if ! command -v g-momonados >/dev/null 2>&1; then
+    cargo install --path . --features hosted
+fi
+
 if [ "${1:-}" = "--stdin" ]; then
   shift
-  exec "target/${PROFILE}/g-momonados" --selector-relation-stdin "$@"
+  exec g-momonados --selector-relation-stdin "$@"
 fi
-exec "target/${PROFILE}/g-momonados" --selector-relation "$@"
+exec g-momonados --selector-relation "$@"

@@ -52,14 +52,18 @@ RUSTFLAGS="${RUSTFLAGS:-} -D warnings -C target-feature=+crt-static" cargo build
     >"$bake_output/vox_build.stdout" 2>"$bake_output/vox_build.stderr"
 cd -- "$bake_root"
 
-# Convert N to IMASM
-/home/mrnob0dy666/imsgct/Vox/target/x86_64-unknown-linux-gnu/release/vox numeral "$bake_n" >"$bake_output/input.imasm"
+# Convert N to IMASM - use installed vox
+if ! command -v vox >/dev/null 2>&1; then
+    cargo install --path /home/mrnob0dy666/imsgct/Vox --features hosted
+fi
+vox numeral "$bake_n" >"$bake_output/input.imasm"
 bake_word=$(<"$bake_output/input.imasm")
 
-# Generate the split/fuse circuit receipt consumed by resident_build.rs.
-cargo build --target-dir target --release --target x86_64-unknown-linux-gnu --bin g-momonados \
-    >"$bake_output/operator_build.stdout" 2>"$bake_output/operator_build.stderr"
-./target/x86_64-unknown-linux-gnu/release/g-momonados qc HTSX 3 1 \
+# Generate the split/fuse circuit receipt consumed by resident_build.rs - use installed g-momonados
+if ! command -v g-momonados >/dev/null 2>&1; then
+    cargo install --path . --features hosted
+fi
+g-momonados "qc HTSX 3 1" \
     >"$bake_output/operator.stdout" 2>"$bake_output/operator.stderr"
 awk '/^BRAID_OPERATOR_JSON=/{sub(/^BRAID_OPERATOR_JSON=/, ""); print}' \
     "$bake_output/operator.stdout" >"$bake_output/operator_receipt.json"

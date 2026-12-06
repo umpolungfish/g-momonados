@@ -51,6 +51,9 @@ pub mod godel_analyzer;
 pub mod prime_tool_logic;
 pub mod semiprime_tool_logic;
 pub mod factor_routes;
+#[cfg(feature = "hosted")]
+pub mod semiprimeorbit;
+#[cfg(feature = "hosted")]
 pub mod arbitrary_factor;
 pub mod afa_semiprime;
 

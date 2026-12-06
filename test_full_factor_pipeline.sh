@@ -5,15 +5,20 @@ cd -- "$(dirname -- "$0")"
 limit=${FACTOR_TEST_SECONDS:-60}
 out=measurements/full-factor-pipeline
 mkdir -p "$out"
+
+if ! command -v g-momonados >/dev/null 2>&1; then
+    cargo install --path . --features hosted
+fi
+
 while IFS=$'\t' read -r case_id width source expected_p expected_q; do
     [[ "$width" == bits ]] && continue
     (
         /usr/bin/time -f 'elapsed_seconds=%e' timeout --kill-after=5s "${limit}s" \
-            target/release/semiprime-tool "$source" \
+            g-momonados "semiprimeorbit factor $source" \
             > "$out/$width.log" 2> "$out/$width.timing.log"
         result=$?
         if [[ "$result" == 0 ]]; then
-            pair=$(awk '$1 == "factor.pair" {print $2 " " $4}' "$out/$width.log")
+            pair=$(awk '$1 == "factor=" {print $2 " " $4}' "$out/$width.log")
             if [[ "$pair" != "$expected_p $expected_q" && "$pair" != "$expected_q $expected_p" ]]; then
                 result=3
             fi

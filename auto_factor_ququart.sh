@@ -105,17 +105,17 @@ else
     echo "  RUNNING DIRECT CLOSED FACTOR EXTRACTION FOR ARBITRARY N"
     echo "========================================================================"
     
-    # Ensure release binary exists once
-    if [[ ! -f "target/release/semiprime-tool" ]]; then
-        echo "[*] Compiling release factor tool (one-time setup)..."
-        cargo build --release --bin semiprime-tool
+    # Use installed g-momonados with semiprimeorbit
+    if ! command -v g-momonados >/dev/null 2>&1; then
+        echo "[*] Installing g-momonados..."
+        cargo install --path . --features hosted
     fi
 
     echo "[*] Input Target: $TARGET"
     echo "------------------------------------------------------------------------"
     start_time=$(date +%s%N)
     
-    output=$(./target/release/semiprime-tool "$TARGET" 2>&1)
+    output=$(g-momonados "semiprimeorbit factor $TARGET" 2>&1)
     status=$?
     
     end_time=$(date +%s%N)

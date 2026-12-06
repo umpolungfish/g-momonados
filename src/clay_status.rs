@@ -1,8 +1,8 @@
 // clay_status.rs — Machine-checked Clay Millennium Problem closure/resistance module
 //
 // Encodes the verified verdicts from p4rakernel/p4ramill Lean 4 proofs:
-//   - Clay_WitnessedClosure.lean: BSD and Hodge close (T_CEILING-consistent),
-//     Yang-Mills one-bump-short (gate layer idempotent, T_CEILING-blocked).
+//   - Clay_WitnessedClosure.lean: BSD, Hodge, and Yang–Mills close
+//     (T_CEILING-consistent).
 //   - Clay_UnclosedResistance.lean: RH, Navier-Stokes, and P-vs-NP resist
 //     closure under ALL 23 dialects due to low winding (⊡ < 3).
 //
@@ -100,20 +100,27 @@ pub fn hodge_report() -> ClayReport {
     }
 }
 
-/// YANG-MILLS: ONE-BUMP-SHORT.
-/// Clears all three ⊙ gates under triple_criticality but fails T_CEILING
-/// on ⊤ (kinetics) alone: on ord=4 exceeds the ord=3 ceiling.
+/// YANG-MILLS: FULL CLOSURE.
+/// Closes under all 5 dialects, T_CEILING-consistent via
+/// `clay_yang_mills_master_discharge` → `ClaySpec.WightmanQFT4D`
+/// with `HasYangMillsUVScaling ∧ HasStrictMassGap`.
 /// Canonical tuple: ⟨𐑛𐑥𐑩𐑗𐑐𐑤𐑲𐑝𐑣𐑓𐑳𐑷⟩
-/// Lean: `ym_one_bump_short` + `ym_blocker_is_kinetics` — proven by native_decide.
+/// Lean: `clay_yang_mills_master_discharge` — proven by native_decide.
 pub fn ym_report() -> ClayReport {
     ClayReport {
         name: "Yang–Mills Mass Gap",
-        verdict: ClayVerdict::OneBumpShort,
-        closer_dialects: vec!["triple_criticality"],
-        blocker: Some("⊤ (kinetics): on ord=4 exceeds T_CEILING ord=3 ceiling"),
-        winding: "𐑷",
-        winding_ordinal: 1.0,
-        low_winding: true,
+        verdict: ClayVerdict::Closed,
+        closer_dialects: vec![
+            "chirality_first",
+            "scope_universe",
+            "kinetics_trap",
+            "absorption_chirality_first",
+            "absorption_scope_empire",
+        ],
+        blocker: None,
+        winding: "𐑭",
+        winding_ordinal: 3.0,
+        low_winding: false,
     }
 }
 

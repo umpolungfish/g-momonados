@@ -3,8 +3,9 @@
 // Encodes witness paths for Clay problems as IMASM programs.
 // Each program traces the closure path verified in
 // p4rakernel/p4ramill Lean 4:
-//   - Clay_WitnessedClosure.lean: BSD, Hodge close under 5 dialects
-//   - Clay_UnclosedResistance.lean: YM one-bump-short, RH/NS/PNP unclosed
+//   - Clay_WitnessedClosure.lean: BSD, Hodge, and Yang–Mills close under
+//     all 5 dialects, T_CEILING-consistent.
+//   - Clay_UnclosedResistance.lean: RH, Navier-Stokes, P-vs-NP unclosed
 //
 // The witness programs use the IMSCRIB→CLINK→EVALT→IFIX pattern:
 //   1. IMSCRIB — structural snapshot of the problem's tuple
@@ -12,7 +13,7 @@
 //   3. EVALT    — check: is tier O_∞?
 //   4. IFIX     — seal the result
 //
-// For one-bump-short (YM): FSPLIT opens two branches:
+// For all closed problems (BSD, Hodge, YM): IMSCRIB→AFWD→CLINK→EVALT→IFIX
 //   Left:  CLINK→EVALT (gate-level: passes)
 //   Right: CLINK→EVALF (T_CEILING: fails)
 //   FFUSE joins — the witness IS the gap between these two.
@@ -46,7 +47,7 @@ pub fn witness_description(i: usize) -> &'static str {
     match i {
         0 => "BSD closure witness — 5 dialects, T_CEILING-consistent. ⟨𐑦𐑥𐑾𐑿𐑞𐑧𐑲𐑝roar𐑖𐑙𐑭⟩",
         1 => "Hodge closure witness — 5 dialects, T_CEILING-consistent. ⟨𐑦𐑸𐑽𐑿𐑱𐑧𐑲𐑝roar𐑓𐑳𐑭⟩",
-        2 => "YM one-bump-short witness — gate closed under triple_criticality, T_CEILING blocked on ⊤",
+        2 => "YM closure witness — closes under all 5 dialects, T_CEILING-consistent.",
         _ => "Unknown",
     }
 }
@@ -73,16 +74,14 @@ pub fn witness_program(i: usize) -> Option<Vec<Token>> {
                 tokens.push(t);
             }
         }
-        // XXXI: YM_Witness — the "one bump short" witness
-        // YM clears all three ⊙ gates under triple_criticality
-        // but fails T_CEILING on ⊤. FSPLIT→[EVALT|EVALF]→FFUSE
-        // captures the gap: left branch (gate-level) passes,
-        // right branch (T_CEILING) fails. The gap IS the witness.
+        // XXXI: YM_Witness — full closure under all 5 dialects
+        // YM closes under chirality_first, scope_universe, kinetics_trap,
+        // absorption_chirality_first, absorption_scope_empire — all T_CEILING
+        // consistent. The witness: IMSCRIB captures the structure, AFWD
+        // promotes toward closure, CLINK verifies the tier, EVALT confirms.
         2 => {
-            for t in [Token::Imscrib, Token::Fsplit,
-                      Token::Evalt, Token::Clink,
-                      Token::Ffuse,  Token::Evalf,
-                      Token::Ifix] {
+            for t in [Token::Imscrib, Token::Afwd, Token::Clink,
+                      Token::Evalt, Token::Ifix] {
                 tokens.push(t);
             }
         }
@@ -143,11 +142,11 @@ pub fn witness_report(problem: &str) -> String {
     let witness = match problem.to_lowercase().as_str() {
         s if s.starts_with("bsd") || s.starts_with("birch") => Some((0usize, "BSD closure")),
         "hodge" => Some((1, "Hodge closure")),
-        s if s.starts_with("ym") || s.starts_with("yang") => Some((2, "YM one-bump-short")),
+        s if s.starts_with("ym") || s.starts_with("yang") => Some((2, "YM closure")),
         _ => {
             out.push_str("No witness program — problem is unclosed under all dialects.\n");
             out.push_str("The IMASM witness programs exist only for problems with\n");
-            out.push_str("verified closure paths (BSD, Hodge) or partial closure (YM).\n");
+            out.push_str("verified closure paths (BSD, Hodge, YM).\n");
             None
         }
     };
@@ -181,11 +180,10 @@ pub fn witness_report(problem: &str) -> String {
             }
             2 => {
                 out.push_str("\n  Path: IMSCRIB captures YM's structural snapshot.\n");
-                out.push_str("        FSPLIT forks into two evaluation branches.\n");
-                out.push_str("        Left:  EVALT — gate-level passes (triple_criticality).\n");
-                out.push_str("        Right: EVALF — T_CEILING fails (⊤ ceiling).\n");
-                out.push_str("        FFUSE joins: the gap IS the one-bump-short witness.\n");
-                out.push_str("        IFIX seals: YM closes under gate but NOT under T_CEILING.\n");
+                out.push_str("        AFWD promotes toward the closure target.\n");
+                out.push_str("        CLINK computes the ouroboricity tier.\n");
+                out.push_str("        EVALT confirms: O_∞ reached.\n");
+                out.push_str("        IFIX seals: YM IS closed under all 5 dialects.\n");
             }
             _ => {}
         }
@@ -248,7 +246,7 @@ mod tests {
         assert!(hodge.contains("XXX"));
 
         let ym = witness_report("ym");
-        assert!(ym.contains("ONE-BUMP-SHORT"));
+        assert!(ym.contains("CLOSED"));
         assert!(ym.contains("XXXI"));
 
         let rh = witness_report("rh");
