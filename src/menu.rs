@@ -84,6 +84,12 @@ pub static TOOLS_MENU: &[MenuItem] = &[
     MenuItem { name: "gpu_imasm_cycle",            cmd: "gpu_imasm_cycle",           desc: "The full imasm-cycle round trip, forward and reverse legs, batched on GPU", example: "gpu_imasm_cycle", submenu: None },
     MenuItem { name: "gpu_ipc_no_serialization",   cmd: "gpu_ipc_no_serialization",  desc: "Measures phase_5's no-serialization IPC claim for real, both paths run and compared", example: "gpu_ipc_no_serialization", submenu: None },
     MenuItem { name: "gpu_sixteen3_tensor_kernel", cmd: "gpu_sixteen3_tensor_kernel", desc: "The sixteen3_gpu_tensor_kernel ob3ect's own batched-register protocol shape, not the flat per-lane version", example: "gpu_sixteen3_tensor_kernel", submenu: None },
+    #[cfg(feature = "hosted")]
+    MenuItem { name: "lwe_dual_navigate", cmd: "lwe_dual_navigate", desc: "Module-LWE worked example over Z_3329[X]/(X^4+1): exhaustive SIXTEEN_3 meet_t sweep of all 531441 ternary secrets on GPU, unique Crowley survivor at CrystalAddr 8964502, checked against the CPU imasm16_3 meet_t fold and exhaustive CPU sweep", example: "lwe_dual_navigate", submenu: None },
+    #[cfg(feature = "hosted")]
+    MenuItem { name: "lwe_hybrid", cmd: "lwe_hybrid", desc: "Production hybrid LWE solver in lwe_hybrid/: full-pivot dual q-ary basis, BKZ/LLL reduction, chunked multi-arm CUDA SIXTEEN_3 sweep over liblwe_hybrid.so, primal Babai FFUSE with exact completion fallback, Lean witness export; arguments forward to lwe_hybrid_solver.py (run from G-mOMonadOS root)", example: "lwe_hybrid --d 24 --m 32 --bkz 12 --seed 2026", submenu: None },
+    #[cfg(all(feature = "hosted", feature = "lwe-native"))]
+    MenuItem { name: "lwe_native_bkz", cmd: "lwe_native_bkz", desc: "Native C++ LLL/BKZ in lwe_hybrid/liblwe_hybrid.so called from Rust via FFI (feature lwe-native): deterministic 16x16 basis reduced in-process, min row norm before/after", example: "lwe_native_bkz", submenu: None },
 ];
 
 pub static SEALS_MENU: &[MenuItem] = &[

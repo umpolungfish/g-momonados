@@ -133,6 +133,8 @@ mod gpu_crystal_full_space;
 mod gpu_ipc_no_serialization;
 #[cfg(feature = "hosted")]
 mod gpu_sixteen3_tensor_kernel;
+#[cfg(all(feature = "hosted", feature = "lwe-native"))]
+mod lwe_native;
 #[cfg(feature = "hosted")]
 mod gpu_dqi_xorsat;
 mod frob_verify;

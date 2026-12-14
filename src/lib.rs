@@ -119,6 +119,8 @@ pub mod factor_membrane;
 pub mod membrane_family;
 #[cfg(feature = "hosted")]
 pub mod gpu_glut;
+#[cfg(feature = "hosted")]
+pub mod lwe_dual_navigate;
 
 #[cfg(all(test, feature = "hosted"))]
 mod braid_frobenius_tests;

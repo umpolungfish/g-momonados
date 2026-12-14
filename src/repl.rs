@@ -2453,6 +2453,40 @@ pub fn repl_seeded(k: &mut Kernel, seed: alloc::collections::VecDeque<String>) {
                 let n: u64 = parts.next().and_then(|s| s.parse().ok()).unwrap_or(1_000_000);
                 sprintln!("{}", crate::gpu_sixteen3_tensor_kernel::run(n));
             }
+            #[cfg(feature = "hosted")]
+            "lwe_dual_navigate" => {
+                sprintln!("{}", g_momonados::lwe_dual_navigate::run());
+            }
+            #[cfg(all(feature = "hosted", feature = "lwe-native"))]
+            "lwe_native_bkz" => {
+                sprintln!("{}", crate::lwe_native::demo());
+            }
+            #[cfg(feature = "hosted")]
+            "lwe_hybrid" => {
+                // Production hybrid solver lives in lwe_hybrid/ (Python driver
+                // over the CUDA engine in liblwe_hybrid.so). Forward every
+                // argument verbatim; run from the G-mOMonadOS root so the
+                // relative script and library paths resolve. Build the
+                // library first:
+                //   nvcc -O3 -arch=sm_86 -shared -Xcompiler -fPIC \
+                //     lwe_hybrid/gpu_lwe_hybrid_engine.cu -o lwe_hybrid/liblwe_hybrid.so
+                // and run the solver with cwd lwe_hybrid (the dispatch below
+                // sets that), e.g. `lwe_hybrid --d 24 --m 32 --bkz 12 --seed 2026`.
+                // The REPL splits the line with splitn(4, ' '), so tokens past
+                // the third arrive as one space-containing chunk; flatten.
+                let tail: Vec<String> = parts
+                    .flat_map(|s| s.split_whitespace().map(str::to_owned))
+                    .collect();
+                match std::process::Command::new("python3")
+                    .arg("lwe_hybrid_solver.py")
+                    .current_dir("lwe_hybrid")
+                    .args(&tail)
+                    .status()
+                {
+                    Ok(_) => {}
+                    Err(e) => sprintln!("lwe_hybrid: failed to launch solver: {e}"),
+                }
+            }
 
             // `circuit` runs the substrate round trips. The word is the invariant;
             // every substrate leg is many-to-one, so what is being checked is

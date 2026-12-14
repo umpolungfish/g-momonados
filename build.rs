@@ -16,6 +16,18 @@ fn numeral(word: &str) -> Result<num_bigint::BigUint, String> {
 use std::{env, fs, path::PathBuf};
 
 fn main() {
+    // Optional native LWE reduction library (feature lwe-native): link
+    // lwe_hybrid/liblwe_hybrid.so into the package targets and give the
+    // binary an $ORIGIN-relative rpath to lwe_hybrid/. Default builds
+    // emit nothing here.
+    if env::var_os("CARGO_FEATURE_LWE_NATIVE").is_some() {
+        let manifest = env::var("CARGO_MANIFEST_DIR").unwrap_or_default();
+        println!("cargo:rustc-link-search=native={manifest}/lwe_hybrid");
+        println!("cargo:rustc-link-lib=lwe_hybrid");
+        println!("cargo:rustc-link-arg=-Wl,-rpath,$ORIGIN/../../../lwe_hybrid");
+        println!("cargo:rerun-if-changed=lwe_hybrid/liblwe_hybrid.so");
+        println!("cargo:rerun-if-changed=lwe_hybrid/gpu_lwe_hybrid_engine.cu");
+    }
     println!("cargo:rerun-if-env-changed=IG_ORDER_SITE");
     println!("cargo:rerun-if-env-changed=IG_ORDER_SPEC");
     println!("cargo:rerun-if-env-changed=QUQUART_PREPARED_FILE");
