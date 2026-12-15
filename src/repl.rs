@@ -2449,6 +2449,11 @@ pub fn repl_seeded(k: &mut Kernel, seed: alloc::collections::VecDeque<String>) {
                 sprintln!("{}", crate::gpu_ipc_no_serialization::run());
             }
             #[cfg(feature = "hosted")]
+            "gpu_inclosure_walk" => {
+                let n: u64 = parts.next().and_then(|s| s.parse().ok()).unwrap_or(1_000_000);
+                sprintln!("{}", crate::gpu_inclosure_walk::run(n));
+            }
+            #[cfg(feature = "hosted")]
             "gpu_sixteen3_tensor_kernel" => {
                 let n: u64 = parts.next().and_then(|s| s.parse().ok()).unwrap_or(1_000_000);
                 sprintln!("{}", crate::gpu_sixteen3_tensor_kernel::run(n));
@@ -2460,6 +2465,32 @@ pub fn repl_seeded(k: &mut Kernel, seed: alloc::collections::VecDeque<String>) {
             #[cfg(all(feature = "hosted", feature = "lwe-native"))]
             "lwe_native_bkz" => {
                 sprintln!("{}", crate::lwe_native::demo());
+            }
+            #[cfg(feature = "hosted")]
+            "factor_pipeline" => {
+                let n_tok = parts.next().unwrap_or("100160063");
+                let n_val = num_bigint::BigUint::parse_bytes(n_tok.as_bytes(), 10)
+                    .unwrap_or_else(|| num_bigint::BigUint::from(100160063u64));
+                sprintln!("{}", crate::factor_pipeline::run(&n_val));
+            }
+            #[cfg(feature = "hosted")]
+            "solomonic_stack" => {
+                sprintln!("{}", crate::unified_stack::run());
+            }
+            #[cfg(feature = "hosted")]
+            "lwe_crystal_walk" => {
+                // Guided crystal walk over secret coordinates (axis order),
+                // args: [d] [m] [node budget], defaults 512 512 2000000.
+                let tail: Vec<String> = parts
+                    .flat_map(|s| s.split_whitespace().map(str::to_owned))
+                    .collect();
+                let num = |idx: usize, default: u64| -> u64 {
+                    tail.get(idx).and_then(|s| s.parse().ok()).unwrap_or(default)
+                };
+                let d = num(0, 512) as usize;
+                let m = num(1, 512) as usize;
+                let budget = num(2, 2_000_000);
+                sprintln!("{}", crate::crystal_walk_lwe::run(2026, d, m, budget));
             }
             #[cfg(feature = "hosted")]
             "lwe_hybrid" => {

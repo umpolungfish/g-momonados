@@ -484,6 +484,51 @@ pub fn winding_order_big(a: &BigUint, n: &BigUint, step_cap: u64) -> WindingBig 
     WindingBig::OutOfReach
 }
 
+/// Capped-table BSGS order of a mod N, BigUint: baby table of size
+/// min(ceil(sqrt(N)), step_cap), giant steps run to step_cap, so any
+/// order r < step_cap * (min(ceil(sqrt(N)), step_cap) + 1) is found,
+/// including small orders of numbers far above step_cap^2 (where
+/// `winding_order_big` reports OutOfReach by construction). Hits are
+/// verified by modpow and reduced to the minimal order, exactly as in
+/// `winding_order_big`; orders outside the covered range are OutOfReach.
+pub fn winding_order_big_capped(a: &BigUint, n: &BigUint, step_cap: u64) -> WindingBig {
+    use crate::native_numeral::{add_via_word, divmod_via_word, mod_pow_walk, modulo_via_word, multiply_via_word, to_bits_low_first};
+    let one = BigUint::one();
+    if *n <= one { return WindingBig::NotInGroup; }
+    if step_cap == 0 { return WindingBig::OutOfReach; }
+    let a_mod = divmod_via_word(a, n).unwrap().1;
+    if gcd_big(a_mod.clone(), n.clone()) != one { return WindingBig::NotInGroup; }
+    if a_mod == one { return WindingBig::Order(1); }
+
+    let m_limit = add_via_word(&isqrt_big(n), &one);
+    let m_big = if m_limit > BigUint::from(step_cap) { BigUint::from(step_cap) } else { m_limit };
+    let m = match m_big.to_u64() { Some(v) => v, None => return WindingBig::OutOfReach };
+
+    let mut baby: Vec<(BigUint, u64)> = Vec::with_capacity(m as usize);
+    let mut cur = one.clone();
+    for j in 0..m {
+        baby.push((cur.clone(), j));
+        cur = modulo_via_word(&multiply_via_word(&cur, &a_mod), n).unwrap();
+    }
+    baby.sort_unstable_by(|x, y| x.0.cmp(&y.0));
+    baby.dedup_by(|x, y| x.0 == y.0);
+
+    let a_inv = match modinv_big(&a_mod, n) { Some(v) => v, None => return WindingBig::NotInGroup };
+    let giant_step = mod_pow_walk(&a_inv, &to_bits_low_first(&BigUint::from(m)), n);
+    let mut gamma = one.clone();
+    for i in 1..=step_cap {
+        gamma = modulo_via_word(&multiply_via_word(&gamma, &giant_step), n).unwrap();
+        if let Ok(k) = baby.binary_search_by(|probe| probe.0.cmp(&gamma)) {
+            let j = baby[k].1;
+            let cand = i.saturating_mul(m) + j;
+            if cand > 0 && mod_pow_walk(&a_mod, &to_bits_low_first(&BigUint::from(cand)), n) == one {
+                return WindingBig::Order(minimal_winding_big(&a_mod, n, cand));
+            }
+        }
+    }
+    WindingBig::OutOfReach
+}
+
 /// Three outcomes for a BigUint factorization attempt: a non-trivial
 /// split, the tries exhausted with no split found (N may still be
 /// prime, or the bases tried just did not work), or an order search
@@ -612,6 +657,29 @@ mod big_tests {
     fn modinv_big_is_none_when_not_coprime() {
         // gcd(6, 9) = 3, no inverse exists.
         assert_eq!(modinv_big(&BigUint::from(6u32), &BigUint::from(9u32)), None);
+    }
+
+    #[test]
+    fn capped_order_finds_small_orders_above_cap_squared() {
+        // 2^64 + 1: ord_2 = 128 since 2^64 == -1. Cap 10 covers r < 110
+        // (OutOfReach); cap 1000 covers it despite sqrt(n) ~ 2^32.
+        let n = BigUint::from(1u64) << 64;
+        let n = &n + &BigUint::one();
+        let two = BigUint::from(2u32);
+        assert_eq!(winding_order_big_capped(&two, &n, 10), WindingBig::OutOfReach);
+        assert_eq!(winding_order_big_capped(&two, &n, 1000), WindingBig::Order(128));
+        // Small cross-check against brute force: ord_143(2) = lcm(10, 12) = 60.
+        assert_eq!(brute_order(2, 143), Some(60));
+        assert_eq!(
+            winding_order_big_capped(&two, &BigUint::from(143u32), 100),
+            WindingBig::Order(60)
+        );
+        // Non-coprime base is NotInGroup, zero cap is OutOfReach.
+        assert_eq!(
+            winding_order_big_capped(&BigUint::from(6u32), &BigUint::from(9u32), 100),
+            WindingBig::NotInGroup
+        );
+        assert_eq!(winding_order_big_capped(&two, &n, 0), WindingBig::OutOfReach);
     }
 
     /// Independent oracle: the order of a mod n by direct repeated

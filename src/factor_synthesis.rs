@@ -17,6 +17,10 @@ pub struct RetainedArmProbe {
 pub struct FactorReturn {
     pub factors: Vec<BigUint>,
     pub producer: &'static str,
+    /// STITCH_3 sector tag: prepared-glut producers execute the
+    /// square/catalyst bridge, mpqs producers absorb sieve partials
+    /// in the moat sector, phase-preparation producers are holo.
+    pub sector: &'static str,
     pub phase: Option<WholeRegisterPhaseReadout>,
     pub native_membrane:Option<vox_core::glut_system::PreparedGlutMembrane>,
 }
@@ -75,7 +79,14 @@ impl RetainedArmProbe {
         if p <= BigUint::one() || q <= BigUint::one() || &p * &q != self.source {
             return Err("synthesis return failed exact proper product verification".into());
         }
-        Ok(FactorReturn { factors: alloc::vec![p, q], producer, phase,native_membrane:None })
+        let sector = if producer.contains("mpqs") {
+            "moat"
+        } else if producer.contains("prepared-glut") || producer == "source-valuation" {
+            "bridge"
+        } else {
+            "holo"
+        };
+        Ok(FactorReturn { factors: alloc::vec![p, q], producer, sector, phase,native_membrane:None })
     }
 
     pub fn advance_native(&mut self) -> Result<Option<FactorReturn>, String> {

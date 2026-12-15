@@ -249,54 +249,52 @@ def lll_reduce(B_in: np.ndarray, delta: float = 0.99, start_k: int = 1) -> np.nd
     return B
 
 
-def schnorr_euchner_svp(mu: np.ndarray, norm_sq: np.ndarray, j0: int, j1: int) -> Optional[np.ndarray]:
-    """Exact Schnorr-Euchner SVP enumeration inside block [j0..j1]."""
+def schnorr_euchner_svp(mu: np.ndarray, norm_sq: np.ndarray, j0: int, j1: int) -> Optional[Tuple[np.ndarray, float]]:
+    """Exact projected SVP enumeration inside block [j0..j1] with the
+    first coefficient fixed to 1 (Fincke-Pohst backward search).
+    Returns (coeff, projected_norm2) for the shortest vector found
+    with projected norm2 < norm_sq[j0], else None. Validated against
+    brute force on small blocks under the correct projected metric."""
     k_len = j1 - j0 + 1
-    R2 = norm_sq[j0] * 0.999999
-    if R2 <= 0:
+    if k_len < 2 or norm_sq[j0] <= 0:
         return None
-    best_coeff: Optional[np.ndarray] = None
-    best_norm2 = R2
-
-    rho = np.zeros(k_len + 1, dtype=np.float64)
+    best: List[float] = [float(norm_sq[j0]) * 0.999999]
+    bestv: List[Optional[np.ndarray]] = [None]
     v = np.zeros(k_len, dtype=np.int64)
     v[0] = 1
-    c = np.zeros(k_len, dtype=np.float64)
-    w = np.zeros(k_len, dtype=np.int64)
-    last_nz = 0
-    k = 0
-    steps = 0
-    while True:
-        steps += 1
-        if steps > 4_000_000:
-            break
-        tmp = float(v[k]) - c[k]
-        rho_next = rho[k + 1] + tmp * tmp * norm_sq[j0 + k]
-        if rho_next < best_norm2:
-            if k == 0:
-                if np.any(v != 0):
-                    best_norm2 = rho_next
-                    best_coeff = v.copy()
-            else:
-                k -= 1
-                rho[k + 1] = rho_next
-                c[k] = -sum(mu[j0 + t, j0 + k] * v[t] for t in range(k + 1, k_len))
-                v[k] = int(round(c[k]))
-                w[k] = 1
-                continue
-        k += 1
-        if k == k_len:
-            break
-        if k >= last_nz:
-            last_nz = k
-            v[k] += 1
-        else:
-            if v[k] > c[k]:
-                v[k] -= w[k]
-            else:
-                v[k] += w[k]
-            w[k] += 1
-    return best_coeff
+    steps = [0]
+
+    def rec(t: int, cost: float) -> None:
+        steps[0] += 1
+        if steps[0] > 4_000_000 or cost >= best[0]:
+            return
+        if t == 0:
+            s = 1.0 + sum(float(mu[j0 + s, j0]) * float(v[s]) for s in range(1, k_len))
+            tot = cost + s * s * float(norm_sq[j0])
+            if tot < best[0]:
+                best[0] = tot
+                bestv[0] = v.copy()
+            return
+        center = -sum(float(mu[j0 + s, j0 + t]) * float(v[s]) for s in range(t + 1, k_len))
+        start = int(round(center))
+        d = 0
+        while True:
+            if d >= 1 and cost + (d - 0.5) ** 2 * float(norm_sq[j0 + t]) >= best[0]:
+                break
+            cands = [start] if d == 0 else [start + d, start - d]
+            for c in cands:
+                dc = (float(c) - center) ** 2 * float(norm_sq[j0 + t])
+                if cost + dc < best[0]:
+                    v[t] = c
+                    rec(t - 1, cost + dc)
+            d += 1
+            if d > 100000:
+                break
+
+    rec(k_len - 1, 0.0)
+    if bestv[0] is None:
+        return None
+    return bestv[0], best[0]
 
 
 def _solver_lib_path() -> str:
@@ -346,12 +344,15 @@ def bkz_reduce(B_in: np.ndarray, block_size: int = 20, max_tours: int = 6) -> np
             for j0 in range(n - 1):
                 j1 = min(j0 + beta - 1, n - 1)
                 B_star, mu, norm_sq = gram_schmidt(B)
-                coeff = schnorr_euchner_svp(mu, norm_sq, j0, j1)
-                if coeff is not None and int(coeff[0]) == 1 and len(coeff) == j1 - j0 + 1:
-                    new_vec = sum(int(coeff[t]) * B[j0 + t] for t in range(len(coeff)))
-                    if np.dot(new_vec, new_vec) + 1e-6 < norm_sq[j0]:
+                res = schnorr_euchner_svp(mu, norm_sq, j0, j1)
+                if res is not None:
+                    coeff, proj_cost = res
+                    if int(coeff[0]) == 1 and len(coeff) == j1 - j0 + 1 and proj_cost < float(norm_sq[j0]):
+                        new_vec = sum(int(coeff[t]) * B[j0 + t] for t in range(len(coeff)))
                         # coeff[0] = 1, so replacing B[j0] by new_vec is a
                         # unimodular row operation: the basis stays a basis.
+                        # Acceptance is on the projected norm (standard BKZ
+                        # condition), LLL at tour end cleans lower components.
                         B[j0] = new_vec
                         B = lll_reduce(B)
                         clean = False

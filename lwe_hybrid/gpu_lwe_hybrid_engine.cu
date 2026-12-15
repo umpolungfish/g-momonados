@@ -335,6 +335,12 @@ extern "C" int lwe_lll_reduce_i64(int64_t* B, int n, int m, double delta) {
     double* Bstar = (double*)malloc((size_t)n * m * sizeof(double));
     if (!mu || !norm_sq || !Bstar) { free(mu); free(norm_sq); free(Bstar); return -1; }
     compute_gs(B, n, m, mu, norm_sq, Bstar);
+    // Incremental Gram-Schmidt maintenance: size reduction updates only
+    // mu row k (B*_k unchanged), adjacent swap updates the 2x2 block and
+    // the two mu columns below it via the standard formulas. Both were
+    // verified against full recomputation over random operation
+    // sequences. Cost per swap/size-reduction is O(n*m) / O(n), not
+    // O(n^2*m) for a fresh Gram-Schmidt.
     int k = 1;
     while (k < n) {
         for (int j = k - 1; j >= 0; --j) {
@@ -344,7 +350,8 @@ extern "C" int lwe_lll_reduce_i64(int64_t* B, int n, int m, double delta) {
                 if (c != 0) {
                     for (int col = 0; col < m; ++col)
                         B[(size_t)k * m + col] -= c * B[(size_t)j * m + col];
-                    compute_gs(B, n, m, mu, norm_sq, Bstar);
+                    for (int t = 0; t <= j; ++t)
+                        mu[(size_t)k * n + t] -= (double)c * mu[(size_t)j * n + t];
                 }
             }
         }
@@ -353,12 +360,33 @@ extern "C" int lwe_lll_reduce_i64(int64_t* B, int n, int m, double delta) {
         if (lhs >= rhs) {
             ++k;
         } else {
+            double mm = mu[(size_t)k * n + (k - 1)];
+            double u = norm_sq[k - 1], v = norm_sq[k];
+            double Bv = v + mm * mm * u;
+            double mp = mm * u / Bv;
+            double vp = u * v / Bv;
+            for (int t = 0; t < k - 1; ++t) {
+                double tmp = mu[(size_t)(k - 1) * n + t];
+                mu[(size_t)(k - 1) * n + t] = mu[(size_t)k * n + t];
+                mu[(size_t)k * n + t] = tmp;
+            }
+            for (int i = k + 1; i < n; ++i) {
+                double a = mu[(size_t)i * n + (k - 1)];
+                double b = mu[(size_t)i * n + k];
+                double S_ = b * v + mm * a * u;
+                mu[(size_t)i * n + (k - 1)] = S_ / Bv;
+                mu[(size_t)i * n + k] = (a * u - mp * S_) / vp;
+            }
+            mu[(size_t)k * n + (k - 1)] = mp;
+            mu[(size_t)(k - 1) * n + (k - 1)] = 1.0;
+            mu[(size_t)k * n + k] = 1.0;
+            norm_sq[k - 1] = Bv;
+            norm_sq[k] = vp;
             for (int col = 0; col < m; ++col) {
                 int64_t tmp = B[(size_t)k * m + col];
                 B[(size_t)k * m + col] = B[(size_t)(k - 1) * m + col];
                 B[(size_t)(k - 1) * m + col] = tmp;
             }
-            compute_gs(B, n, m, mu, norm_sq, Bstar);
             k = (k - 1 > 1 ? k - 1 : 1);
         }
     }
@@ -366,63 +394,97 @@ extern "C" int lwe_lll_reduce_i64(int64_t* B, int n, int m, double delta) {
     return 0;
 }
 
-// Schnorr-Euchner enumeration over block [j0..j1] of the Gram-Schmidt
-// data; transliteration of the Python fallback in lwe_hybrid_solver.py.
-// On success returns true and fills coeff (length j1-j0+1, coeff[0]==1
-// for every accepted candidate).
-static int se_svp(const double* mu, const double* norm_sq,
-                  int n, int j0, int j1, int64_t* best /* out, length j1-j0+1 */)
-{
-    int k_len = j1 - j0 + 1;
-    double best_norm2 = norm_sq[j0] * 0.999999;
-    if (best_norm2 <= 0) return 0;
-    int found = 0;
-    double* rho = (double*)calloc(k_len + 1, sizeof(double));
-    double* cvec = (double*)calloc(k_len, sizeof(double));
-    int64_t* v = (int64_t*)calloc(k_len, sizeof(int64_t));
-    int64_t* w = (int64_t*)calloc(k_len, sizeof(int64_t));
-    if (!rho || !cvec || !v || !w) { free(rho); free(cvec); free(v); free(w); return 0; }
-    v[0] = 1;
-    int last_nz = 0;
-    int k = 0;
-    long long steps = 0;
-    while (true) {
-        if (++steps > 4000000LL) break;
-        double tmp = (double)v[k] - cvec[k];
-        double rho_next = rho[k + 1] + tmp * tmp * norm_sq[j0 + k];
-        if (rho_next < best_norm2) {
-            if (k == 0) {
-                int any = 0;
-                for (int t = 0; t < k_len; ++t) any |= (v[t] != 0);
-                if (any) {
-                    best_norm2 = rho_next;
-                    for (int t = 0; t < k_len; ++t) best[t] = v[t];
-                    found = 1;
-                }
-            } else {
-                --k;
-                rho[k + 1] = rho_next;
-                double s = 0.0;
-                for (int t = k + 1; t < k_len; ++t)
-                    s += mu[(size_t)(j0 + t) * n + (j0 + k)] * (double)v[t];
-                cvec[k] = -s;
-                v[k] = (int64_t)llround(cvec[k]);
-                w[k] = 1;
-                continue;
+// Exact projected SVP enumeration over block [j0..j1] of the
+// Gram-Schmidt data (Fincke-Pohst form, mirrors the corrected Python
+// fallback in lwe_hybrid_solver.py).
+// Exact projected SVP enumeration over block [j0..j1] of the
+// Gram-Schmidt data: Fincke-Pohst backward search with the first
+// coefficient fixed to 1. On success returns 1, fills best[] with
+// the coefficient vector and *best_cost with its projected norm^2
+// (guaranteed < norm_sq[j0]). Validated against brute force in
+// Python under the correct projected metric.
+struct SeCtx {
+    const double* mu;
+    const double* ns;
+    int n;
+    int j0;
+    int k_len;
+    double best;
+    int64_t* v;
+    int64_t* bestv;
+    int found;
+    long long steps;
+};
+
+static void se_rec(SeCtx* c, int t, double cost) {
+    if (++c->steps > 4000000LL || cost >= c->best) return;
+    if (t == 0) {
+        double s = 1.0;
+        for (int u = 1; u < c->k_len; ++u)
+            s += c->mu[(size_t)(c->j0 + u) * c->n + c->j0] * (double)c->v[u];
+        double tot = cost + s * s * c->ns[c->j0];
+        if (tot < c->best) {
+            c->best = tot;
+            memcpy(c->bestv, c->v, sizeof(int64_t) * (size_t)c->k_len);
+            c->found = 1;
+        }
+        return;
+    }
+    double center = 0.0;
+    for (int u = t + 1; u < c->k_len; ++u)
+        center -= c->mu[(size_t)(c->j0 + u) * c->n + (c->j0 + t)] * (double)c->v[u];
+    int64_t start = (int64_t)llround(center);
+    for (int d = 0; ; ++d) {
+        if (d >= 1) {
+            double md = (double)d - 0.5;
+            if (cost + md * md * c->ns[c->j0 + t] >= c->best) break;
+        }
+        int64_t cands[2];
+        int nc = 0;
+        cands[nc++] = start + d;
+        if (d > 0) cands[nc++] = start - d;
+        for (int ci = 0; ci < nc; ++ci) {
+            double diff = (double)cands[ci] - center;
+            double dc = diff * diff * c->ns[c->j0 + t];
+            if (cost + dc < c->best) {
+                c->v[t] = cands[ci];
+                se_rec(c, t - 1, cost + dc);
+                if (c->steps > 4000000LL) return;
             }
         }
-        ++k;
-        if (k == k_len) break;
-        if (k >= last_nz) {
-            last_nz = k;
-            v[k] += 1;
-        } else {
-            if (v[k] > cvec[k]) v[k] -= w[k]; else v[k] += w[k];
-            w[k] += 1;
-        }
+        if (d > 100000) break;
     }
-    free(rho); free(cvec); free(v); free(w);
-    return found;
+}
+
+static int se_svp(const double* mu, const double* norm_sq, int n, int j0, int j1,
+                  int64_t* best, double* best_cost) {
+    int k_len = j1 - j0 + 1;
+    if (k_len < 2 || norm_sq[j0] <= 0) return 0;
+    SeCtx ctx;
+    ctx.mu = mu;
+    ctx.ns = norm_sq;
+    ctx.n = n;
+    ctx.j0 = j0;
+    ctx.k_len = k_len;
+    ctx.best = norm_sq[j0] * 0.999999;
+    ctx.found = 0;
+    ctx.steps = 0;
+    ctx.v = (int64_t*)calloc((size_t)k_len, sizeof(int64_t));
+    ctx.bestv = (int64_t*)malloc(sizeof(int64_t) * (size_t)k_len);
+    if (!ctx.v || !ctx.bestv) {
+        free(ctx.v);
+        free(ctx.bestv);
+        return 0;
+    }
+    ctx.v[0] = 1;
+    se_rec(&ctx, k_len - 1, 0.0);
+    if (ctx.found) {
+        memcpy(best, ctx.bestv, sizeof(int64_t) * (size_t)k_len);
+        if (best_cost) *best_cost = ctx.best;
+    }
+    free(ctx.v);
+    free(ctx.bestv);
+    return ctx.found;
 }
 
 extern "C" int lwe_bkz_reduce_i64(int64_t* B, int n, int m,
@@ -441,30 +503,37 @@ extern "C" int lwe_bkz_reduce_i64(int64_t* B, int n, int m,
         free(mu); free(norm_sq); free(Bstar); free(coeff); free(acc);
         return -1;
     }
+    // Gram-Schmidt data is computed once per tour. Accepted
+    // replacements are applied without re-running LLL mid-tour
+    // (later positions in the same tour read slightly stale GS
+    // data, which only affects which candidates are proposed;
+    // basis validity is preserved because every replacement is a
+    // unimodular row operation with coefficient 1 on b_j0). One
+    // LLL pass plus GS recomputation at tour end restores exact
+    // GS data for the next tour.
+    compute_gs(B, n, m, mu, norm_sq, Bstar);
     for (int tour = 0; tour < max_tours; ++tour) {
         int clean = 1;
         for (int j0 = 0; j0 < n - 1; ++j0) {
             int j1 = j0 + beta - 1 < n - 1 ? j0 + beta - 1 : n - 1;
-            compute_gs(B, n, m, mu, norm_sq, Bstar);
-            if (!se_svp(mu, norm_sq, n, j0, j1, coeff)) continue;
+            double se_cost = 0.0;
+            if (!se_svp(mu, norm_sq, n, j0, j1, coeff, &se_cost)) continue;
             if (coeff[0] != 1) continue;
             for (int col = 0; col < m; ++col) acc[col] = 0;
             for (int t = 0; t < j1 - j0 + 1; ++t)
                 for (int col = 0; col < m; ++col)
                     acc[col] += (__int128)coeff[t] * B[(size_t)(j0 + t) * m + col];
-            double nrm = 0.0;
-            for (int col = 0; col < m; ++col) {
-                double d = (double)(int64_t)acc[col];
-                nrm += d * d;
-            }
-            if (nrm + 1e-6 < norm_sq[j0]) {
+            // Acceptance on projected cost (standard BKZ condition);
+            // se_svp guarantees se_cost < norm_sq[j0] when it returns 1.
+            if (se_cost < norm_sq[j0]) {
                 for (int col = 0; col < m; ++col)
                     B[(size_t)j0 * m + col] = (int64_t)acc[col];
-                lwe_lll_reduce_i64(B, n, m, delta);
                 clean = 0;
             }
         }
         if (clean) break;
+        if (lwe_lll_reduce_i64(B, n, m, delta) != 0) break;
+        compute_gs(B, n, m, mu, norm_sq, Bstar);
     }
     free(mu); free(norm_sq); free(Bstar); free(coeff); free(acc);
     return 0;

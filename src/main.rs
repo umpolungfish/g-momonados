@@ -133,8 +133,16 @@ mod gpu_crystal_full_space;
 mod gpu_ipc_no_serialization;
 #[cfg(feature = "hosted")]
 mod gpu_sixteen3_tensor_kernel;
+#[cfg(feature = "hosted")]
+mod gpu_inclosure_walk;
 #[cfg(all(feature = "hosted", feature = "lwe-native"))]
 mod lwe_native;
+#[cfg(feature = "hosted")]
+mod crystal_walk_lwe;
+#[cfg(feature = "hosted")]
+mod unified_stack;
+#[cfg(feature = "hosted")]
+mod factor_pipeline;
 #[cfg(feature = "hosted")]
 mod gpu_dqi_xorsat;
 mod frob_verify;
@@ -1020,15 +1028,22 @@ fn run_y_divisor(args: &[String], emit: impl FnOnce(&[u8])) -> i32 {
             match result {
                 Some(result) => {
                     let mut evidence = format!(
-                        "candidate-source=resident-glut producer={} quotient={} SIC-residual={} SIC-tolerance={}\n",
-                        result.producer, result.quotient, result.sic.reconstruction.maximum_residual,
+                        "candidate-source=resident-glut producer={} sector={} quotient={} SIC-residual={} SIC-tolerance={}\n",
+                        result.producer,
+                        match result.producer {
+                            p if p.contains("mpqs") => "moat",
+                            p if p.contains("prepared-glut") => "bridge",
+                            _ => "holo",
+                        },
+                        result.quotient, result.sic.reconstruction.maximum_residual,
                         result.sic.reconstruction.tolerance);
                     if let Some(resident) = result.retained_resident() {
                         if let Some(circuit) = resident.retained_circuit_braid() {
                             evidence.push_str(&format!(
-                                "retained-circuit={} source-phase={} torus-axes={:?} applied-axes={:?} amplitudes={:?} norm-residual={}\n",
+                                "retained-circuit={} source-phase={} torus-axes={:?} applied-axes={:?} amplitudes={:?} raw-weights={:?} dc-suppressed-weights={:?} norm-residual={}\n",
                                 circuit.circuit, circuit.source_phase_bin, circuit.torus_axis_order,
-                                circuit.axis_order, circuit.output, circuit.norm_residual));
+                                circuit.axis_order, circuit.output, circuit.output_weights,
+                                circuit.ordering_weights, circuit.norm_residual));
                         }
                         if let Some(native) = resident.retained_native_membrane() {
                             let stats = native.stats();

@@ -6,6 +6,7 @@ autobins = false
 
 [dependencies]
 libm = "0.2"
+sha2 = "0.10"
 num-bigint = { version = "0.4", default-features = false }
 num-traits = { version = "0.2", default-features = false, features = ["libm"] }
 imasm_core = { path = "../MoDoT/imasm_core", default-features = false }

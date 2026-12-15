@@ -2,8 +2,43 @@
 Validator: Validates decomposition outputs
 """
 
+import re
 from dataclasses import dataclass, field
 from typing import List, Dict, Any, Optional
+
+PRIMITIVE_SYMBOLS = ['⊢', '⊣', '≻', '≺', '⋈', '⊤', '∈', '∋', '⊙', '⊥', '⊞', '⊡']
+DUAL_PAIRS = [(0, 1), (2, 3), (4, 5), (6, 7), (8, 9), (10, 11)]
+VALID_TIERS = ["O₀", "O₁", "O₂", "O₂†", "O_∞", "O_∞⁺"]
+# Tier-required glyphs (Layer 2 spec): O_∞ needs all four; O₁ needs
+# ⊙ or 𐑮. Other tiers carry no stated glyph requirement here.
+TIER_REQUIRED_ALL = {"O_∞": ['𐑹', '𐑫', '𐑭', '⊙'], "O_∞⁺": ['𐑹', '𐑫', '𐑭', '⊙']}
+TIER_REQUIRED_ANY = {"O₁": ['⊙', '𐑮']}
+PROXIMITY_TOKENS = {"match", "close", "distant"}
+
+
+def parse_faces(tuple_str: str) -> List[List[str]]:
+    """Parse single-face or dual-face CLINK tuple strings into glyph lists.
+
+    Accepts `⟨g0⋅...⋅g11⟩` and the dual-face form emitted by the
+    Uroboræus navigator, `CL8NK: ⟨...⟩\nCL9NK: ⟨...⟩` (face order
+    preserved). Returns one glyph list per bracketed face found.
+    """
+    if not tuple_str:
+        return []
+    faces = []
+    for inner in re.findall(r"⟨([^⟩]*)⟩", tuple_str):
+        faces.append([p for p in inner.split("⋅") if p != ""])
+    return faces
+
+
+def parse_tiers(tier_str: Optional[str]) -> Dict[str, str]:
+    """Parse single (`O₁`) or dual (`CL8NK O₀ / CL9NK O₀`) tier records."""
+    if not tier_str:
+        return {}
+    m = re.search(r"CL8NK\s+(\S+)\s*/\s*CL9NK\s+(\S+)", tier_str)
+    if m:
+        return {"CL8NK": m.group(1), "CL9NK": m.group(2)}
+    return {"single": tier_str.strip()}
 
 
 @dataclass
@@ -108,10 +143,21 @@ class Validator:
                 details={"tuple": None}
             )
         
-        # Check tuple format
-        if not (navigator_output.clink_tuple.startswith('⟨') and 
-                navigator_output.clink_tuple.endswith('⟩')):
+        # Check tuple format: single face ⟨...⟩ or dual face
+        # CL8NK: ⟨...⟩ / CL9NK: ⟨...⟩ (Uroboræus navigator form).
+        faces = parse_faces(navigator_output.clink_tuple)
+        if not faces:
             issues.append(f"Tuple format invalid: {navigator_output.clink_tuple}")
+        else:
+            for fi, glyphs in enumerate(faces):
+                if len(glyphs) != 12:
+                    issues.append(
+                        f"Face {fi} has {len(glyphs)} glyphs, expected 12: "
+                        f"{navigator_output.clink_tuple}")
+                elif any(len(g) != 1 for g in glyphs):
+                    issues.append(
+                        f"Face {fi} contains a non-single glyph token: "
+                        f"{[g for g in glyphs if len(g) != 1]}")
         
         # Check we have primitives
         if not hasattr(navigator_output, 'primitives') or len(navigator_output.primitives) != 12:
@@ -276,14 +322,83 @@ class Validator:
         expression,
         navigator_output
     ):
-        """Check type consistency across primitives"""
-        
-        # For now, assume type consistency
-        # This would require discipline-specific type checking
+        """Check type consistency over the six Frobenius-dual pairs.
+
+        Rules over the navigator raw fragment data:
+        R1 every slot glyph is present (raw tuple map or parsed face);
+        R2 proximity tokens, where recorded, are in {match, close, distant};
+        R3 a promoting slot names a promoted atom;
+        R4 the two slots of a dual pair never carry the same promoted
+           atom. Slots with no raw fragment data are skipped, not
+           failed; if no raw data exists at all the check reports
+           itself skipped.
+        """
+        raw = getattr(navigator_output, "raw", None)
+        if not isinstance(raw, dict) or not raw:
+            return ValidationResult(
+                check_name="type_consistency",
+                passed=True,
+                message="Type consistency check skipped (no raw fragment data)",
+                details={"status": "skipped"},
+            )
+
+        tuple_map = raw.get("tuple") or {}
+        faces = parse_faces(getattr(navigator_output, "clink_tuple", "") or "")
+        glyph_of = {}
+        for idx, sym in enumerate(PRIMITIVE_SYMBOLS):
+            g = tuple_map.get(sym, "")
+            if not g and faces:
+                face = faces[1] if len(faces) > 1 else faces[0]
+                g = face[idx] if idx < len(face) else ""
+            glyph_of[sym] = g
+
+        frag_map = {}
+        decomposition = (raw.get("formula_decomposition") or {}).get(
+            "per_primitive_fragments", []) or []
+        for f in decomposition:
+            sym = f.get("primitive")
+            if sym:
+                frag_map[sym] = f
+
+        promoting_syms = {
+            p.get("primitive")
+            for p in raw.get("promotions_needed", []) or []
+            if isinstance(p, dict) and p.get("primitive")
+        }
+
+        issues = []
+        for sym in PRIMITIVE_SYMBOLS:
+            if not glyph_of.get(sym):
+                issues.append(f"slot {sym}: missing glyph")
+            frag = frag_map.get(sym)
+            if frag is not None:
+                prox = frag.get("proximity")
+                if prox is not None and prox not in PROXIMITY_TOKENS:
+                    issues.append(f"slot {sym}: unknown proximity token {prox!r}")
+                if sym in promoting_syms and not frag.get("promoted_atom"):
+                    issues.append(f"slot {sym}: promoted but no promoted_atom recorded")
+        for a, b in DUAL_PAIRS:
+            sa, sb = PRIMITIVE_SYMBOLS[a], PRIMITIVE_SYMBOLS[b]
+            fa, fb = frag_map.get(sa, {}), frag_map.get(sb, {})
+            atom_a = fa.get("promoted_atom") if isinstance(fa, dict) else None
+            atom_b = fb.get("promoted_atom") if isinstance(fb, dict) else None
+            if atom_a and atom_b and atom_a == atom_b:
+                issues.append(
+                    f"dual pair ({sa},{sb}): both slots carry promoted atom {atom_a!r}")
+
+        if issues:
+            return ValidationResult(
+                check_name="type_consistency",
+                passed=False,
+                message="; ".join(issues),
+                details={"violations": issues},
+            )
         return ValidationResult(
             check_name="type_consistency",
             passed=True,
-            message="Type consistency check - placeheld"
+            message="Type consistency verified over six dual pairs "
+                    "(glyph presence, proximity tokens, promoted atoms)",
+            details={"status": "checked", "pairs": len(DUAL_PAIRS)},
         )
     
     def _check_dual_pair_covariance(
@@ -352,18 +467,48 @@ class Validator:
                 details={"tier": None}
             )
         
-        valid_tiers = ["O₀", "O₁", "O₂", "O₂†", "O_∞", "O_∞⁺"]
-        
-        if navigator_output.tier not in valid_tiers:
+        tiers = parse_tiers(navigator_output.tier)
+        issues = []
+        for face_name, t in tiers.items():
+            if t not in VALID_TIERS:
+                issues.append(f"Invalid tier ({face_name}): {t}")
+
+        # Tier-required glyphs, per face where a face mapping exists.
+        faces = parse_faces(getattr(navigator_output, "clink_tuple", "") or "")
+
+        def face_for(name):
+            if name == "CL8NK" and len(faces) >= 1:
+                return faces[0]
+            if name == "CL9NK" and len(faces) >= 2:
+                return faces[1]
+            if name == "single" and faces:
+                return faces[0]
+            return None
+
+        for face_name, t in tiers.items():
+            glyphs = face_for(face_name)
+            if glyphs is None:
+                continue
+            for g in TIER_REQUIRED_ALL.get(t, []):
+                if g not in glyphs:
+                    issues.append(f"Tier {t} ({face_name}) requires glyph {g}, absent")
+            req_any = TIER_REQUIRED_ANY.get(t, [])
+            if req_any and not any(g in glyphs for g in req_any):
+                issues.append(
+                    f"Tier {t} ({face_name}) requires one of {req_any}, none present")
+
+        if issues:
             return ValidationResult(
                 check_name="tier_assessment",
                 passed=False,
-                message=f"Invalid tier: {navigator_output.tier}",
-                details={"tier": navigator_output.tier, "valid": valid_tiers}
+                message="; ".join(issues),
+                details={"tier": navigator_output.tier, "parsed": tiers,
+                         "valid": VALID_TIERS}
             )
-        
+
         return ValidationResult(
             check_name="tier_assessment",
             passed=True,
-            message=f"Tier assessment valid: {navigator_output.tier}"
+            message=f"Tier assessment valid: {navigator_output.tier}",
+            details={"parsed": tiers}
         )

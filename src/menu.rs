@@ -84,12 +84,18 @@ pub static TOOLS_MENU: &[MenuItem] = &[
     MenuItem { name: "gpu_imasm_cycle",            cmd: "gpu_imasm_cycle",           desc: "The full imasm-cycle round trip, forward and reverse legs, batched on GPU", example: "gpu_imasm_cycle", submenu: None },
     MenuItem { name: "gpu_ipc_no_serialization",   cmd: "gpu_ipc_no_serialization",  desc: "Measures phase_5's no-serialization IPC claim for real, both paths run and compared", example: "gpu_ipc_no_serialization", submenu: None },
     MenuItem { name: "gpu_sixteen3_tensor_kernel", cmd: "gpu_sixteen3_tensor_kernel", desc: "The sixteen3_gpu_tensor_kernel ob3ect's own batched-register protocol shape, not the flat per-lane version", example: "gpu_sixteen3_tensor_kernel", submenu: None },
+    MenuItem { name: "gpu_inclosure_walk", cmd: "gpu_inclosure_walk", desc: "Parallel Reg16_3 inclosure trajectory walk on CUDA: 7-step SIXTEEN_3 orbit per lane with le_i ascent, truth_swap/invol involution and meet_t idempotence counters, CPU control against imasm_core", example: "gpu_inclosure_walk 1000000", submenu: None },
     #[cfg(feature = "hosted")]
     MenuItem { name: "lwe_dual_navigate", cmd: "lwe_dual_navigate", desc: "Module-LWE worked example over Z_3329[X]/(X^4+1): exhaustive SIXTEEN_3 meet_t sweep of all 531441 ternary secrets on GPU, unique Crowley survivor at CrystalAddr 8964502, checked against the CPU imasm16_3 meet_t fold and exhaustive CPU sweep", example: "lwe_dual_navigate", submenu: None },
     #[cfg(feature = "hosted")]
     MenuItem { name: "lwe_hybrid", cmd: "lwe_hybrid", desc: "Production hybrid LWE solver in lwe_hybrid/: full-pivot dual q-ary basis, BKZ/LLL reduction, chunked multi-arm CUDA SIXTEEN_3 sweep over liblwe_hybrid.so, primal Babai FFUSE with exact completion fallback, Lean witness export; arguments forward to lwe_hybrid_solver.py (run from G-mOMonadOS root)", example: "lwe_hybrid --d 24 --m 32 --bkz 12 --seed 2026", submenu: None },
     #[cfg(all(feature = "hosted", feature = "lwe-native"))]
     MenuItem { name: "lwe_native_bkz", cmd: "lwe_native_bkz", desc: "Native C++ LLL/BKZ in lwe_hybrid/liblwe_hybrid.so called from Rust via FFI (feature lwe-native): deterministic 16x16 basis reduced in-process, min row norm before/after", example: "lwe_native_bkz", submenu: None },
+    #[cfg(feature = "hosted")]
+    MenuItem { name: "lwe_crystal_walk", cmd: "lwe_crystal_walk", desc: "Guided crystal walk over LWE secret coordinates in crystal tensor order with interval pruning against residue targets (args: [d] [m] [node budget], defaults 512 512 2000000, generated instance seed 2026)", example: "lwe_crystal_walk 512 1024 2000000", submenu: None },
+    #[cfg(feature = "hosted")]
+    MenuItem { name: "solomonic_stack", cmd: "solomonic_stack", desc: "Unified stack in native Rust: dual-face CLINK validation (tuple/tier/type-consistency), subfactor Pimsner-Popa embedding, TFD modular checks, non-Hermitian EP solver, sector switcher, 95-projector bank with successor maps, SEQAX FSM with SHA-256 chain", example: "solomonic_stack", submenu: None },
+    MenuItem { name: "factor_pipeline", cmd: "factor_pipeline", desc: "SEQAX-orchestrated hybrid factorization: 95-prime projector sieve with Legendre mask, SIXTEEN_3 quadratic-sieve inclosure lattice with GF(2) dependency, reduced quadratic-form moat search, belnap_shor/gpu_shor period extraction, factor_operator certification at MU_FUSE_LICENSE (arg: N, default 100160063)", example: "factor_pipeline 100160063", submenu: None },
 ];
 
 pub static SEALS_MENU: &[MenuItem] = &[

@@ -930,11 +930,13 @@ pub fn lookup(name: &str) -> Option<CatalogEntry> {
     cat.iter().find(|e| e.name == normalized || alias_matches(e.name, &normalized)).copied()
 }
 
-/// Register a new catalog entry at runtime. Returns true on success,
-/// false if an entry with that name already exists.
+/// Register a new catalog entry at runtime. Multiple inscriptions of
+/// the same name under different tuples coexist: registration is
+/// refused only for an exact name+tuple duplicate. Returns true when
+/// the entry was appended.
 pub fn register_entry(entry: CatalogEntry) -> bool {
     let cat = ensure_catalog();
-    if cat.iter().any(|e| e.name == entry.name) {
+    if cat.iter().any(|e| e.name == entry.name && e.tuple == entry.tuple) {
         return false;
     }
     cat.push(entry);
