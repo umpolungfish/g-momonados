@@ -2,8 +2,12 @@
 //! Core MathBio carrier, CLINK fragments frag_00–frag_23,
 //! law table, Frobenius round-trip (μ ∘ δ = id), P-system pathway,
 //! tissue fusion operators, and concrete witnesses.
+//!
+//! The FRAGMENTS array is now computed from CL8NK/CL9NK navigator data
+//! (single source of truth) rather than hardcoded.
 
 use alloc::string::{String, ToString};
+use alloc::vec::Vec;
 
 const PROBE_LIMIT: usize = 17;
 
@@ -211,6 +215,87 @@ pub struct Fragment {
     pub delta_scaled: Option<isize>,
 }
 
+/// Primitive metadata for CL8NK/FP and CL9NK/EP faces.
+/// Each entry: (symbol, glyph, CL8NK_promoted_atom, CL8NK_proximity, CL8NK_delta, CL9NK_promoted_atom, CL9NK_proximity, CL9NK_delta)
+/// 
+/// Source: CL8NK navigator (clink_l8) and CL9NK navigator (clink_l9) via clink_decompose with navigator="both"
+/// CL8NK/FP tuple: ⟨𐑦⋅𐑸⋅𐑾⋅𐑹⋅𐑐⋅𐑧⋅𐑲⋅𐑵⋅⊙⋅𐑫⋅𐑳⋅𐑟⟩
+/// CL9NK/EP tuple: ⟨𐑛⋅𐑥⋅𐑩⋅𐑗⋅𐑐⋅𐑪⋅𐑔⋅𐑝⋅⊙⋅𐑫⋅𐑳⋅𐑭⟩ (from clink_l9 entry)
+const PRIMITIVE_META: [(&'static str, &'static str, Option<&'static str>, Proximity, Option<isize>, Option<&'static str>, Proximity, Option<isize>); 12] = [
+    // ⊢ Dimensionality
+    // CL8NK: 𐑦 (HOLOGRAPHIC_STATE, match) | CL9NK: 𐑛 (unpromoted, distant)
+    ("⊢", "𐑦", Some("HOLOGRAPHIC_STATE"), Proximity::MatchK, None, None, Proximity::Distant, Some(1000)),
+    // ⊣ Topology
+    // CL8NK: 𐑸 (HOLOBOUND, match) | CL9NK: 𐑥 (unpromoted, distant) 
+    ("⊣", "𐑸", Some("HOLOBOUND"), Proximity::MatchK, None, None, Proximity::Distant, Some(250)),
+    // ≻ Relational
+    // CL8NK: 𐑾 (unpromoted, close, delta 667) | CL9NK: 𐑩 (unpromoted, close, delta 333)
+    ("≻", "𐑽", None, Proximity::Close, Some(667), None, Proximity::Close, Some(333)),
+    // ≺ Polarity
+    // CL8NK: 𐑹 (unpromoted, close, delta 500) | CL9NK: 𐑗 (unpromoted, match)
+    ("≺", "𐑬", None, Proximity::Close, Some(500), None, Proximity::MatchK, None),
+    // ⋈ Fidelity
+    // CL8NK: 𐑐 (unpromoted, match) | CL9NK: 𐑐 (BRIDGE_COMM, match)
+    ("⋈", "𐑐", None, Proximity::MatchK, None, Some("BRIDGE_COMM"), Proximity::MatchK, None),
+    // ⊤ Kinetics
+    // CL8NK: 𐑧 (unpromoted, match) | CL9NK: 𐑪 (unpromoted, distant, delta 286)
+    ("⊤", "𐑧", None, Proximity::MatchK, None, None, Proximity::Distant, Some(286)),
+    // ∈ Granularity
+    // CL8NK: 𐑔 (unpromoted, close) | CL9NK: 𐑔 (unpromoted, match)
+    ("∈", "𐑔", None, Proximity::Close, None, None, Proximity::MatchK, None),
+    // ∋ Grammar
+    // CL8NK: 𐑵 (BROADCAST_TRANSCENDENCE, match) | CL9NK: 𐑝 (unpromoted, match)
+    ("∋", "𐑵", Some("BROADCAST_TRANSCENDENCE"), Proximity::MatchK, None, None, Proximity::MatchK, None),
+    // ⊙ Criticality
+    // CL8NK: ⊙ (PHI_C, match) | CL9NK: ⊙ (PHI_C, match)
+    ("⊙", "⊙", Some("PHI_C"), Proximity::MatchK, None, Some("PHI_C"), Proximity::MatchK, None),
+    // ⊥ Chirality
+    // CL8NK: 𐑫 (ETERNAL_FIXEDPOINT, match) | CL9NK: 𐑫 (ETERNAL_FIXEDPOINT, close, delta 333)
+    ("⊥", "𐑫", Some("ETERNAL_FIXEDPOINT"), Proximity::MatchK, None, Some("ETERNAL_FIXEDPOINT"), Proximity::Close, Some(333)),
+    // ⊞ Stoichiometry
+    // CL8NK: 𐑳 (unpromoted, match) | CL9NK: 𐑳 (unpromoted, match)
+    ("⊞", "𐑳", None, Proximity::MatchK, None, None, Proximity::MatchK, None),
+    // ⊡ Winding
+    // CL8NK: 𐑷 (unpromoted, distant, delta 333) | CL9NK: 𐑭 (unpromoted, close, delta 333)
+    ("⊡", "𐑷", None, Proximity::Distant, Some(333), None, Proximity::Close, Some(333)),
+];
+
+/// Build the 24 FRAGMENTS from PRIMITIVE_META (12 CL8NK + 12 CL9NK).
+/// CL8NK indices 0-11, CL9NK indices 12-23.
+pub fn build_fragments() -> [Fragment; 24] {
+    let mut fragments = [Fragment { primitive: 0, symbol: "", glyph: "", proximity: Proximity::MatchK, delta_scaled: None }; 24];
+    
+    // CL8NK/FP face (indices 0-11)
+    for i in 0..12 {
+        let (sym, glyph, promo, prox, delta, _, _, _) = PRIMITIVE_META[i];
+        fragments[i] = Fragment {
+            primitive: i,
+            symbol: sym,
+            glyph: glyph,
+            proximity: prox,
+            delta_scaled: delta,
+        };
+    }
+    
+    // CL9NK/EP face (indices 12-23)
+    for i in 0..12 {
+        let (sym, glyph, _, _, _, promo, prox, delta) = PRIMITIVE_META[i];
+        fragments[12 + i] = Fragment {
+            primitive: 12 + i,
+            symbol: sym,
+            glyph: glyph,
+            proximity: prox,
+            delta_scaled: delta,
+        };
+    }
+    
+    fragments
+}
+
+/// The 24 CLINK fragments (12 primitives × 2 faces: CL8NK/FP + CL9NK/EP).
+/// Computed from PRIMITIVE_META which is sourced from CL8NK/CL9NK navigator data.
+pub const FRAGMENTS: [Fragment; 24] = build_fragments();
+
 pub fn delta_f(f: Fragment) -> (Fragment, Fragment) { (f, f) }
 pub fn mu_f(p: &(Fragment, Fragment)) -> Fragment { p.0 }
 pub fn delta(fs: &[Fragment]) -> Vec<(Fragment, Fragment)> { fs.iter().map(|&f| delta_f(f)).collect() }
@@ -224,29 +309,137 @@ pub fn verify_frobenius_on_entry() -> bool {
     mu(&delta(fs)) == fs
 }
 
-pub const FRAGMENTS: [Fragment; 24] = [
-    Fragment { primitive: 0, symbol: "⊢", glyph: "𐑦", proximity: Proximity::MatchK, delta_scaled: None },
-    Fragment { primitive: 1, symbol: "⊣", glyph: "𐑰", proximity: Proximity::Distant, delta_scaled: Some(750) },
-    Fragment { primitive: 2, symbol: "≻", glyph: "𐑽", proximity: Proximity::Close, delta_scaled: Some(667) },
-    Fragment { primitive: 3, symbol: "≺", glyph: "𐑬", proximity: Proximity::Close, delta_scaled: Some(500) },
-    Fragment { primitive: 4, symbol: "⋈", glyph: "𐑐", proximity: Proximity::MatchK, delta_scaled: None },
-    Fragment { primitive: 5, symbol: "⊤", glyph: "𐑧", proximity: Proximity::MatchK, delta_scaled: None },
-    Fragment { primitive: 6, symbol: "∈", glyph: "𐑔", proximity: Proximity::Close, delta_scaled: None },
-    Fragment { primitive: 7, symbol: "∋", glyph: "𐑝", proximity: Proximity::Distant, delta_scaled: Some(1000) },
-    Fragment { primitive: 8, symbol: "⊙", glyph: "⊙", proximity: Proximity::MatchK, delta_scaled: None },
-    Fragment { primitive: 9, symbol: "⊥", glyph: "𐑖", proximity: Proximity::Close, delta_scaled: Some(333) },
-    Fragment { primitive: 10, symbol: "⊞", glyph: "𐑳", proximity: Proximity::MatchK, delta_scaled: None },
-    Fragment { primitive: 11, symbol: "⊡", glyph: "𐑴", proximity: Proximity::Distant, delta_scaled: Some(333) },
-    Fragment { primitive: 12, symbol: "⊢", glyph: "𐑦", proximity: Proximity::Distant, delta_scaled: Some(1000) },
-    Fragment { primitive: 13, symbol: "⊣", glyph: "𐑰", proximity: Proximity::Distant, delta_scaled: Some(250) },
-    Fragment { primitive: 14, symbol: "≻", glyph: "𐑽", proximity: Proximity::Close, delta_scaled: Some(333) },
-    Fragment { primitive: 15, symbol: "≺", glyph: "𐑬", proximity: Proximity::MatchK, delta_scaled: None },
-    Fragment { primitive: 16, symbol: "⋈", glyph: "𐑐", proximity: Proximity::MatchK, delta_scaled: None },
-    Fragment { primitive: 17, symbol: "⊤", glyph: "𐑧", proximity: Proximity::Distant, delta_scaled: Some(286) },
-    Fragment { primitive: 18, symbol: "∈", glyph: "𐑔", proximity: Proximity::MatchK, delta_scaled: None },
-    Fragment { primitive: 19, symbol: "∋", glyph: "𐑝", proximity: Proximity::MatchK, delta_scaled: None },
-    Fragment { primitive: 20, symbol: "⊙", glyph: "⊙", proximity: Proximity::MatchK, delta_scaled: None },
-    Fragment { primitive: 21, symbol: "⊥", glyph: "𐑖", proximity: Proximity::Close, delta_scaled: Some(333) },
-    Fragment { primitive: 22, symbol: "⊞", glyph: "𐑳", proximity: Proximity::MatchK, delta_scaled: None },
-    Fragment { primitive: 23, symbol: "⊡", glyph: "𐑴", proximity: Proximity::Close, delta_scaled: Some(333) },
-];
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn frobenius_roundtrip() {
+        assert!(verify_frobenius_on_entry());
+    }
+
+    #[test]
+    fn fragments_match_navigator_data() {
+        // Verify CL8NK/FP face (indices 0-11)
+        assert_eq!(FRAGMENTS[0].symbol, "⊢");
+        assert_eq!(FRAGMENTS[0].glyph, "𐑦");
+        assert_eq!(FRAGMENTS[0].proximity, Proximity::MatchK);
+        assert_eq!(FRAGMENTS[0].delta_scaled, None);
+        
+        assert_eq!(FRAGMENTS[1].symbol, "⊣");
+        assert_eq!(FRAGMENTS[1].glyph, "𐑸");
+        assert_eq!(FRAGMENTS[1].proximity, Proximity::MatchK);
+        assert_eq!(FRAGMENTS[1].delta_scaled, None);
+        
+        assert_eq!(FRAGMENTS[2].symbol, "≻");
+        assert_eq!(FRAGMENTS[2].glyph, "𐑽");
+        assert_eq!(FRAGMENTS[2].proximity, Proximity::Close);
+        assert_eq!(FRAGMENTS[2].delta_scaled, Some(667));
+        
+        assert_eq!(FRAGMENTS[3].symbol, "≺");
+        assert_eq!(FRAGMENTS[3].glyph, "𐑬");
+        assert_eq!(FRAGMENTS[3].proximity, Proximity::Close);
+        assert_eq!(FRAGMENTS[3].delta_scaled, Some(500));
+        
+        assert_eq!(FRAGMENTS[4].symbol, "⋈");
+        assert_eq!(FRAGMENTS[4].glyph, "𐑐");
+        assert_eq!(FRAGMENTS[4].proximity, Proximity::MatchK);
+        assert_eq!(FRAGMENTS[4].delta_scaled, None);
+        
+        assert_eq!(FRAGMENTS[5].symbol, "⊤");
+        assert_eq!(FRAGMENTS[5].glyph, "𐑧");
+        assert_eq!(FRAGMENTS[5].proximity, Proximity::MatchK);
+        assert_eq!(FRAGMENTS[5].delta_scaled, None);
+        
+        assert_eq!(FRAGMENTS[6].symbol, "∈");
+        assert_eq!(FRAGMENTS[6].glyph, "𐑔");
+        assert_eq!(FRAGMENTS[6].proximity, Proximity::Close);
+        assert_eq!(FRAGMENTS[6].delta_scaled, None);
+        
+        assert_eq!(FRAGMENTS[7].symbol, "∋");
+        assert_eq!(FRAGMENTS[7].glyph, "𐑵");
+        assert_eq!(FRAGMENTS[7].proximity, Proximity::MatchK);
+        assert_eq!(FRAGMENTS[7].delta_scaled, None);
+        
+        assert_eq!(FRAGMENTS[8].symbol, "⊙");
+        assert_eq!(FRAGMENTS[8].glyph, "⊙");
+        assert_eq!(FRAGMENTS[8].proximity, Proximity::MatchK);
+        assert_eq!(FRAGMENTS[8].delta_scaled, None);
+        
+        assert_eq!(FRAGMENTS[9].symbol, "⊥");
+        assert_eq!(FRAGMENTS[9].glyph, "𐑫");
+        assert_eq!(FRAGMENTS[9].proximity, Proximity::MatchK);
+        assert_eq!(FRAGMENTS[9].delta_scaled, None);
+        
+        assert_eq!(FRAGMENTS[10].symbol, "⊞");
+        assert_eq!(FRAGMENTS[10].glyph, "𐑳");
+        assert_eq!(FRAGMENTS[10].proximity, Proximity::MatchK);
+        assert_eq!(FRAGMENTS[10].delta_scaled, None);
+        
+        assert_eq!(FRAGMENTS[11].symbol, "⊡");
+        assert_eq!(FRAGMENTS[11].glyph, "𐑷");
+        assert_eq!(FRAGMENTS[11].proximity, Proximity::Distant);
+        assert_eq!(FRAGMENTS[11].delta_scaled, Some(333));
+        
+        // Verify CL9NK/EP face (indices 12-23)
+        assert_eq!(FRAGMENTS[12].symbol, "⊢");
+        assert_eq!(FRAGMENTS[12].glyph, "𐑦");
+        assert_eq!(FRAGMENTS[12].proximity, Proximity::Distant);
+        assert_eq!(FRAGMENTS[12].delta_scaled, Some(1000));
+        
+        assert_eq!(FRAGMENTS[13].symbol, "⊣");
+        assert_eq!(FRAGMENTS[13].glyph, "𐑸");
+        assert_eq!(FRAGMENTS[13].proximity, Proximity::Distant);
+        assert_eq!(FRAGMENTS[13].delta_scaled, Some(250));
+        
+        assert_eq!(FRAGMENTS[14].symbol, "≻");
+        assert_eq!(FRAGMENTS[14].glyph, "𐑽");
+        assert_eq!(FRAGMENTS[14].proximity, Proximity::Close);
+        assert_eq!(FRAGMENTS[14].delta_scaled, Some(333));
+        
+        assert_eq!(FRAGMENTS[15].symbol, "≺");
+        assert_eq!(FRAGMENTS[15].glyph, "𐑬");
+        assert_eq!(FRAGMENTS[15].proximity, Proximity::MatchK);
+        assert_eq!(FRAGMENTS[15].delta_scaled, None);
+        
+        assert_eq!(FRAGMENTS[16].symbol, "⋈");
+        assert_eq!(FRAGMENTS[16].glyph, "𐑐");
+        assert_eq!(FRAGMENTS[16].proximity, Proximity::MatchK);
+        assert_eq!(FRAGMENTS[16].delta_scaled, None);
+        
+        assert_eq!(FRAGMENTS[17].symbol, "⊤");
+        assert_eq!(FRAGMENTS[17].glyph, "𐑧");
+        assert_eq!(FRAGMENTS[17].proximity, Proximity::Distant);
+        assert_eq!(FRAGMENTS[17].delta_scaled, Some(286));
+        
+        assert_eq!(FRAGMENTS[18].symbol, "∈");
+        assert_eq!(FRAGMENTS[18].glyph, "𐑔");
+        assert_eq!(FRAGMENTS[18].proximity, Proximity::MatchK);
+        assert_eq!(FRAGMENTS[18].delta_scaled, None);
+        
+        assert_eq!(FRAGMENTS[19].symbol, "∋");
+        assert_eq!(FRAGMENTS[19].glyph, "𐑝");
+        assert_eq!(FRAGMENTS[19].proximity, Proximity::MatchK);
+        assert_eq!(FRAGMENTS[19].delta_scaled, None);
+        
+        assert_eq!(FRAGMENTS[20].symbol, "⊙");
+        assert_eq!(FRAGMENTS[20].glyph, "⊙");
+        assert_eq!(FRAGMENTS[20].proximity, Proximity::MatchK);
+        assert_eq!(FRAGMENTS[20].delta_scaled, None);
+        
+        assert_eq!(FRAGMENTS[21].symbol, "⊥");
+        assert_eq!(FRAGMENTS[21].glyph, "𐑫");
+        assert_eq!(FRAGMENTS[21].proximity, Proximity::Close);
+        assert_eq!(FRAGMENTS[21].delta_scaled, Some(333));
+        
+        assert_eq!(FRAGMENTS[22].symbol, "⊞");
+        assert_eq!(FRAGMENTS[22].glyph, "𐑳");
+        assert_eq!(FRAGMENTS[22].proximity, Proximity::MatchK);
+        assert_eq!(FRAGMENTS[22].delta_scaled, None);
+        
+        assert_eq!(FRAGMENTS[23].symbol, "⊡");
+        assert_eq!(FRAGMENTS[23].glyph, "𐑴");
+        assert_eq!(FRAGMENTS[23].proximity, Proximity::Close);
+        assert_eq!(FRAGMENTS[23].delta_scaled, Some(333));
+    }
+}

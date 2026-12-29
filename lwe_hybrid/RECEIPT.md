@@ -1229,6 +1229,44 @@ belnap_period_big line itself has not been observed live (every
 tested target was certified by an earlier stage); its function is
 covered by the unit test above.
 
+Batch-GCD equivalence test and powerset bind helpers (added
+2026-12-14, later): `Vox/src/glut_catalyst.rs` gains
+`batch_gcd_tests::batch_common_matches_individual_gcd_on_all_paths`
+constructing residuals through the catalyst's own `residual` on
+LSB-first tapes and asserting batch commons equal individual gcds
+in every path (zero-residual fallback, batch-gcd-above-1 fallback,
+batch-gcd-1 inspection, single residuals, n = 10007 x 10009).
+`cargo test --lib batch_common` in Vox: PASS. Regression:
+y_divisor factor 91 and factor_pipeline 8051 certified after the
+change. Separately, the pre-existing integration test
+`tests/powerset_bind_laws.rs` never compiled (it imports
+`powerset_bind`, `state_bind`, `state_unit`, which did not exist,
+and had unannotated map literals). The three helpers are now
+implemented in canonical `Vox/src/reentry_powerset.rs` (table-form
+bind with missing entries empty; `state_unit(s,v)` stores the
+(value, state) pair, `state_bind` continues stored pairs) and
+re-exported from `G-mOMonadOS/src/reentry_powerset.rs`; the test
+literals carry explicit `BTreeMap<(u8,u8), Held<(u8,u8)>>`
+annotations. `cargo test --test powerset_bind_laws`: 3/3 PASS
+(finite powerset laws over all 512 arrow pairs on 3 elements,
+complete-state membership, missing-entry emptiness). Full
+`cargo test` still stops at the pre-existing `point_switch`
+example, which requires POINT_SOURCE_FILE at compile time;
+lib/bin targets run explicitly. One lib test,
+`ququart_decision::composed_modular_tests::
+composed_lane_matches_nested_work_and_recovers_source_bound_
+complex_state`, aborts with a stack overflow at the default test
+thread stack; it passes in 6.71 s with RUST_MIN_STACK=512MB. The
+overflow was verified pre-existing: with all session changes in
+both repos stashed (clean HEAD), the test aborts identically;
+`ququart_decision.rs` is untouched by this session in both repos.
+A full lib suite run under RUST_MIN_STACK=512MB produced no
+`test result` summary within a 1700 s bound, so no suite-wide
+pass/fail total is claimed; the overflowing test itself passes
+individually under the enlarged stack (6.71 s), and all other
+tests run in this session (winding_period 6/6, powerset_bind_laws
+3/3, Vox batch_common, gfe_circuit_braid 2/2) pass individually.
+
 Producer/sector mapping in the actual code (for the STITCH_3
 item): B_holo is the circuit-braid preparation
 (`prepare_source_circuit_braid`, geometer_factor_extractor)

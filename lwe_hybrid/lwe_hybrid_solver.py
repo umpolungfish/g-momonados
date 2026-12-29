@@ -6,17 +6,43 @@ Full-function Hybrid Lattice Solver:
   + Multi-Arm FSPLIT + Chunked CUDA/NumPy SIXTEEN_3 Crowley Sieve
   + FFUSE Primal BKZ Babai + Local Perturbation Recovery
   + Lean 4 Witness Emission.
+
+Augmented Version Features:
+  - Structured logging & granular phase metrics tracking
+  - Dataclass configuration validation
+  - Graceful tqdm integration for progress bars
+  - Enhanced type hinting, docstrings, and CLI flags
+  - Robust directory handling for Lean 4 witness emission
 """
 import argparse
 import ctypes
 import itertools
 import json
+import logging
 import math
 import os
+import sys
 import time
 from dataclasses import dataclass
 from typing import List, Optional, Tuple
 import numpy as np
+
+# Optional tqdm for progress bars
+try:
+    from tqdm import tqdm
+except ImportError:
+    def tqdm(iterable, *args, **kwargs):
+        return iterable
+
+# =============================================================================
+# Logging Setup
+# =============================================================================
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
+    handlers=[logging.StreamHandler(sys.stdout)]
+)
+logger = logging.getLogger("lwe_hybrid_solver")
 
 
 @dataclass
@@ -38,6 +64,18 @@ class HybridConfig:
     chunk_size: int = 4_194_304
     cuda_lib_path: str = "./liblwe_hybrid.so"
 
+    def __post_init__(self):
+        if self.q <= 0:
+            raise ValueError("q must be a positive integer")
+        if self.secret_bound < 0:
+            raise ValueError("secret_bound must be non-negative")
+        if self.error_bound < 0:
+            raise ValueError("error_bound must be non-negative")
+        if self.bkz_block_size < 2:
+            raise ValueError("bkz_block_size must be >= 2")
+        if self.ring_n < 0:
+            raise ValueError("ring_n must be non-negative")
+
 
 @dataclass
 class HybridSolution:
@@ -53,7 +91,28 @@ class HybridSolution:
     elapsed_sec: float
 
 
+@dataclass
+class SolverMetrics:
+    dual_bkz_sec: float = 0.0
+    primal_bkz_sec: float = 0.0
+    table_build_sec: float = 0.0
+    sweep_sec: float = 0.0
+    babai_sec: float = 0.0
+    total_sec: float = 0.0
+    
+    def log_summary(self) -> None:
+        logger.info("--- Solver Metrics Summary ---")
+        logger.info(f"Dual BKZ Time:   {self.dual_bkz_sec:7.3f}s")
+        logger.info(f"Primal BKZ Time: {self.primal_bkz_sec:7.3f}s")
+        logger.info(f"Table Build Time:{self.table_build_sec:7.3f}s")
+        logger.info(f"Sweep Time:      {self.sweep_sec:7.3f}s")
+        logger.info(f"Babai Time:      {self.babai_sec:7.3f}s")
+        logger.info(f"Total Time:      {self.total_sec:7.3f}s")
+        logger.info("------------------------------")
+
+
 def cmod(x: np.ndarray, q: int) -> np.ndarray:
+    """Centered modulo reduction mapping to [-q/2, q/2)."""
     r = np.mod(x, q)
     return np.where(r > q // 2, r - q, r)
 
@@ -97,22 +156,17 @@ def build_dual_qary_basis(A1: np.ndarray, q: int) -> Tuple[np.ndarray, List[int]
     for ANY A1 (m x d1), selecting an invertible rank-r row subset automatically.
     """
     m, d1 = A1.shape
-    # Find linearly independent rows of A1 by running RREF on A1^T (d1 x m)
     rref_AT, piv_rows = fq_rref_pivots(A1.T, q)
     rk = len(piv_rows)
     piv_set = set(piv_rows)
     free_rows = [i for i in range(m) if i not in piv_set]
 
-    # Basis rows: q * e_i for pivot rows, plus exact F_q lift for each free row
     basis: List[np.ndarray] = []
     for pr in piv_rows:
         v = np.zeros(m, dtype=np.int64)
         v[pr] = q
         basis.append(v)
 
-    # Note: rref_AT has rk pivot columns at piv_rows forming I_rk;
-    # for free column j, (A1^T)[col j] = sum_k rref_AT[k, j] * (A1^T)[piv_rows[k]] mod q.
-    # Thus setting y[piv_rows[k]] = -rref_AT[k, j] and y[j] = 1 gives y^T A1 = 0 mod q.
     for j in free_rows:
         v = np.zeros(m, dtype=np.int64)
         for k, pr in enumerate(piv_rows):
@@ -146,18 +200,7 @@ def fq_matrix_inverse(M_in: np.ndarray, q: int) -> np.ndarray:
 
 
 def build_primal_qary_basis(A1: np.ndarray, q: int, piv_rows: List[int]) -> Tuple[np.ndarray, np.ndarray]:
-    """Square Z-basis of { w in Z^m : w = A1 s mod q }.
-
-    With P = piv_rows (A1[P,:] invertible mod q, given by
-    build_dual_qary_basis) and B = A1[P,:]^{-1} mod q, the transformed
-    matrix A1' = A1 B mod q has identity rows on P. The columns of A1'
-    lifted to [0, q), together with q*e_i for i not in P, form a basis:
-    every basis row is congruent mod q to a combination of the columns
-    of A1, the rows are independent (block-triangular determinant
-    +-q^(m-d1) after permuting coordinates so P comes first), and any
-    lattice point A1 s + q z is reached by adjusting coefficients by
-    multiples of q, which the identity pivot block absorbs.
-    """
+    """Square Z-basis of { w in Z^m : w = A1 s mod q }."""
     m, d1 = A1.shape
     if len(piv_rows) != d1:
         raise ValueError("A1 does not have full column rank d1; no square primal basis.")
@@ -174,11 +217,7 @@ def build_primal_qary_basis(A1: np.ndarray, q: int, piv_rows: List[int]) -> Tupl
             basis.append(v)
     B = np.vstack(basis)
     assert B.shape == (m, m)
-    # Every column basis row lies in the lattice: row j is A1 @ Binv[:, j] mod q.
     assert np.all((np.mod(A1 @ Binv, q).T - B[:d1]) % q == 0)
-    # Binv is returned alongside the basis: it is the one-time O(d1^3)
-    # factorization that makes every per-survivor FFUSE solve a single
-    # O(d1^2) matvec, s_red = Binv @ v_close[piv_rows] (mod q).
     return B, Binv
 
 
@@ -211,11 +250,6 @@ def solve_linear_mod_q(A1: np.ndarray, target: np.ndarray, piv_rows: List[int], 
 # =============================================================================
 
 def gram_schmidt(B: np.ndarray) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
-    # QR-based Gram-Schmidt: with B^T = Q R (R upper triangular), the
-    # orthogonalized rows are B*_i = R[i, i] * Q[:, i], norm_sq[i] =
-    # R[i, i]^2, and mu[i, j] = R[j, i] / R[j, j] for j < i. These are
-    # the same quantities the classical loop computes; the QR form is
-    # one LAPACK call instead of O(n^2) small dot products.
     n = B.shape[0]
     Qmat, R = np.linalg.qr(B.astype(np.float64).T)
     diag_R = np.diag(R)
@@ -251,10 +285,7 @@ def lll_reduce(B_in: np.ndarray, delta: float = 0.99, start_k: int = 1) -> np.nd
 
 def schnorr_euchner_svp(mu: np.ndarray, norm_sq: np.ndarray, j0: int, j1: int) -> Optional[Tuple[np.ndarray, float]]:
     """Exact projected SVP enumeration inside block [j0..j1] with the
-    first coefficient fixed to 1 (Fincke-Pohst backward search).
-    Returns (coeff, projected_norm2) for the shortest vector found
-    with projected norm2 < norm_sq[j0], else None. Validated against
-    brute force on small blocks under the correct projected metric."""
+    first coefficient fixed to 1 (Fincke-Pohst backward search)."""
     k_len = j1 - j0 + 1
     if k_len < 2 or norm_sq[j0] <= 0:
         return None
@@ -349,10 +380,6 @@ def bkz_reduce(B_in: np.ndarray, block_size: int = 20, max_tours: int = 6) -> np
                     coeff, proj_cost = res
                     if int(coeff[0]) == 1 and len(coeff) == j1 - j0 + 1 and proj_cost < float(norm_sq[j0]):
                         new_vec = sum(int(coeff[t]) * B[j0 + t] for t in range(len(coeff)))
-                        # coeff[0] = 1, so replacing B[j0] by new_vec is a
-                        # unimodular row operation: the basis stays a basis.
-                        # Acceptance is on the projected norm (standard BKZ
-                        # condition), LLL at tour end cleans lower components.
                         B[j0] = new_vec
                         B = lll_reduce(B)
                         clean = False
@@ -381,14 +408,7 @@ def select_independent_short_rows(B: np.ndarray, m_dual: int) -> np.ndarray:
 
 
 def expand_negacyclic_dual(Y: np.ndarray, A1: np.ndarray, q: int, ring_n: int) -> np.ndarray:
-    """Negacyclic syzygy expansion of dual rows.
-
-    For each row y (split into blocks of length ring_n), generate the
-    ring_n-1 negacyclic shifts X^k*y mod (X^ring_n + 1) applied blockwise.
-    When A1 has negacyclic block structure every shift still annihilates
-    A1 with the same Euclidean norm; shifts that fail the exact
-    annihilation check are dropped, so the result is safe for any A1.
-    """
+    """Negacyclic syzygy expansion of dual rows."""
     m = Y.shape[1]
     if ring_n <= 1 or m % ring_n != 0:
         return Y
@@ -402,7 +422,11 @@ def expand_negacyclic_dual(Y: np.ndarray, A1: np.ndarray, q: int, ring_n: int) -
         cands.append(shifted.reshape(Y.shape[0], m))
     cand = np.vstack(cands)
     keep = np.all(np.mod(cand @ A1, q) == 0, axis=1)
-    return cand[keep]
+    res = cand[keep]
+    if res.shape[0] == 0:
+        logger.warning("Negacyclic expansion dropped all rows. Falling back to original dual basis.")
+        return Y
+    return res
 
 
 def babai_precompute(B: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
@@ -413,8 +437,6 @@ def babai_precompute(B: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
 
 def babai_nearest_plane(B: np.ndarray, t: np.ndarray,
                         gs: Optional[Tuple[np.ndarray, np.ndarray]] = None) -> np.ndarray:
-    # With a precomputed Gram-Schmidt (babai_precompute), each call is
-    # O(m^2): m projections and m updates of length-m vectors.
     if gs is None:
         B_star, norm_sq = babai_precompute(B)
     else:
@@ -443,7 +465,6 @@ def optimize_hybrid_split(m: int, d: int, cfg: HybridConfig) -> Tuple[int, int]:
         d1 = d - d2
         gh_norm = math.sqrt(m / (2.0 * math.pi * math.e)) * (cfg.q ** (d1 / float(m)))
         sigma_proj = gh_norm * cfg.sigma_e_nom
-        # Minimize projected noise ratio vs q/2 within GPU state budget
         if sigma_proj < best_score:
             best_score = sigma_proj
             best_split = (d1, d2)
@@ -560,7 +581,12 @@ def sweep_sixteen3_hybrid(
             out_ch = np.zeros(max_out, dtype=np.uint8)
             out_t2 = np.zeros(max_out, dtype=np.uint8)
             out_n = ctypes.c_uint32(0)
-            for start in range(0, total_states, cfg.chunk_size):
+            
+            chunk_iter = range(0, total_states, cfg.chunk_size)
+            if sys.stdout.isatty():
+                chunk_iter = tqdm(chunk_iter, desc="CUDA Sweep", unit="chunk", leave=False)
+                
+            for start in chunk_iter:
                 cnt = min(cfg.chunk_size, total_states - start)
                 rc = lib.lwe_gpu_sweep_chunk(
                     ctypes.c_void_p(ctx), ctypes.c_uint64(start), ctypes.c_uint64(cnt),
@@ -589,7 +615,11 @@ def sweep_sixteen3_hybrid(
         strides.insert(0, acc_s)
         acc_s *= sz
 
-    for start in range(0, total_states, cfg.chunk_size):
+    chunk_iter = range(0, total_states, cfg.chunk_size)
+    if sys.stdout.isatty():
+        chunk_iter = tqdm(chunk_iter, desc="NumPy Sweep", unit="chunk", leave=False)
+
+    for start in chunk_iter:
         cnt = min(cfg.chunk_size, total_states - start)
         g_idx = np.arange(start, start + cnt, dtype=np.int64)
         arm_coords = [(g_idx // st) % sz for st, sz in zip(strides, arm_sizes)]
@@ -629,19 +659,22 @@ def sweep_sixteen3_hybrid(
     return zfc_count, survivors
 
 
-def solve_hybrid_lwe(A: np.ndarray, b: np.ndarray, cfg: HybridConfig) -> List[HybridSolution]:
+def solve_hybrid_lwe(A: np.ndarray, b: np.ndarray, cfg: HybridConfig, metrics: Optional[SolverMetrics] = None) -> List[HybridSolution]:
+    if metrics is None:
+        metrics = SolverMetrics()
     t0 = time.perf_counter()
     m, d = A.shape
+    logger.info(f"Initializing solver for m={m}, d={d}, q={cfg.q}")
+    
     d1, d2 = optimize_hybrid_split(m, d, cfg)
     if cfg.ring_n and cfg.ring_n > 1 and d1 % cfg.ring_n:
-        # Negacyclic shifts preserve annihilation only for full input
-        # blocks: round d1 to the nearest multiple of ring_n.
         d1 = ((d1 + cfg.ring_n // 2) // cfg.ring_n) * cfg.ring_n
-        d1 = min(max(cfg.ring_n, d1), d - cfg.ring_n)
+        d1 = min(max(cfg.ring_n, d1), d - max(1, cfg.ring_n)) # Ensure d2 >= 1
         d2 = d - d1
     A1, A2 = A[:, :d1], A[:, d1:]
 
     # Dual BKZ annihilation on A1
+    t_dual = time.perf_counter()
     B_dual, piv_rows = build_dual_qary_basis(A1, cfg.q)
     Y_red = bkz_reduce(B_dual, block_size=cfg.bkz_block_size)
     if cfg.ring_n and cfg.ring_n > 1:
@@ -649,6 +682,8 @@ def solve_hybrid_lwe(A: np.ndarray, b: np.ndarray, cfg: HybridConfig) -> List[Hy
     else:
         Y_pool = Y_red
     Y = select_independent_short_rows(Y_pool, min(cfg.m_dual, m))
+    metrics.dual_bkz_sec = time.perf_counter() - t_dual
+    logger.info(f"Dual BKZ completed in {metrics.dual_bkz_sec:.3f}s. Retained {Y.shape[0]} short dual rows.")
 
     A_proj = np.mod(Y @ A2, cfg.q)
     b_proj = np.mod(Y @ b, cfg.q)
@@ -658,17 +693,21 @@ def solve_hybrid_lwe(A: np.ndarray, b: np.ndarray, cfg: HybridConfig) -> List[Hy
     max_chits = max(1, int(math.ceil(cfg.max_crowley_frac * Y.shape[0])))
 
     radix = 2 * cfg.secret_bound + 1
+    
+    t_tbl = time.perf_counter()
     arm_lens = partition_arms(d2, radix)
     tables, arm_sizes = build_arm_tables(A_proj, cfg.q, cfg.secret_bound, arm_lens)
+    metrics.table_build_sec = time.perf_counter() - t_tbl
 
     # FFUSE Primal BKZ + Babai back-substitution (basis built once)
+    t_primal = time.perf_counter()
     B_primal_raw, Binv = build_primal_qary_basis(A1, cfg.q, piv_rows)
     B_primal = bkz_reduce(B_primal_raw, block_size=min(cfg.bkz_block_size, m))
     gs_primal = babai_precompute(B_primal)
+    metrics.primal_bkz_sec = time.perf_counter() - t_primal
+    logger.info(f"Primal BKZ completed in {metrics.primal_bkz_sec:.3f}s.")
 
     def exact_red_candidates(s_enum: np.ndarray) -> List[np.ndarray]:
-        # Exact FFUSE completion over the reduced block, used only when
-        # Babai fails and radix^d1 is small enough to enumerate.
         if radix ** d1 > 300_000:
             return []
         patterns = np.array(
@@ -680,9 +719,8 @@ def solve_hybrid_lwe(A: np.ndarray, b: np.ndarray, cfg: HybridConfig) -> List[Hy
         return [patterns[i] for i in np.where(ok)[0]]
 
     solutions: List[HybridSolution] = []
-    # Attempt 0 uses cfg.crowley_mult; later attempts widen the Crowley
-    # bound by 1.5x per retry (capped below q/2), which admits projected
-    # tail rows that the nominal bound eliminated.
+    
+    t_sweep = time.perf_counter()
     for attempt in range(4):
         scale = cfg.crowley_mult * (1.5 ** attempt)
         beta_crowley = np.minimum(
@@ -696,14 +734,13 @@ def solve_hybrid_lwe(A: np.ndarray, b: np.ndarray, cfg: HybridConfig) -> List[Hy
             tables, arm_sizes, b_proj, beta_nom, beta_crowley, cfg.q, max_chits, cfg,
             beta_ext=beta_ext, max_tier2_rows=cfg.tier2_max_rows,
         )
-        # Tier-0/1 survivors (no tier-2 rows) first, then by Crowley count
         survivors.sort(key=lambda item: (item[3], item[2]))
 
+        t_babai = time.perf_counter()
         for g_idx, st_mask, chits, t2_hits in survivors:
             s_enum = decode_enum_index(g_idx, arm_lens, arm_sizes, cfg.secret_bound)
             b_rem = np.mod(b - A2 @ s_enum, cfg.q)
             v_babai = babai_nearest_plane(B_primal, b_rem, gs_primal)
-            # O(d1^2) per-survivor solve against the precomputed inverse.
             s_red = cmod(Binv @ np.mod(v_babai[piv_rows], cfg.q), cfg.q)
             babai_ok = bool(np.all(np.abs(s_red) <= cfg.secret_bound))
             if babai_ok:
@@ -728,15 +765,24 @@ def solve_hybrid_lwe(A: np.ndarray, b: np.ndarray, cfg: HybridConfig) -> List[Hy
                             zfc_survivors=zfc_cnt, sixteen3_survivors=len(survivors),
                             elapsed_sec=time.perf_counter() - t0,
                         ))
+        metrics.babai_sec += time.perf_counter() - t_babai
         if solutions:
             break
+            
+    metrics.sweep_sec = time.perf_counter() - t_sweep
+    metrics.total_sec = time.perf_counter() - t0
+    logger.info(f"Solver finished in {metrics.total_sec:.3f}s. Found {len(solutions)} full FFUSE solution(s).")
+    metrics.log_summary()
+    
     return solutions
 
 
 def export_lean_witness(path: str, A: np.ndarray, b: np.ndarray, sol: HybridSolution, q: int) -> None:
+    """Exports solver results to a Lean 4 verifiable witness file."""
+    os.makedirs(os.path.dirname(os.path.abspath(path)) or '.', exist_ok=True)
     m, d = A.shape
-    d1 = sol.d_red
     with open(path, "w") as fh:
+        fh.write("-- Auto-generated Lean 4 witness by lwe_hybrid_solver.py\n")
         fh.write("import LweHybridVerifier\n\nnamespace GeneratedWitness\n\n")
         fh.write(f"def qVal : Int := {q}\n")
         fh.write(f"def mRows : Nat := {m}\n")
@@ -751,6 +797,7 @@ def export_lean_witness(path: str, A: np.ndarray, b: np.ndarray, sol: HybridSolu
         fh.write("theorem recovered_verified : "
                  f"LweHybridVerifier.checkFullWitness qVal aRows bVec sRecovered eRecovered {int(np.max(np.abs(sol.s)))} {int(np.max(np.abs(sol.e)))} = true := by decide\n")
         fh.write("\nend GeneratedWitness\n")
+    logger.info(f"Exported Lean 4 witness -> {path}")
 
 
 def main() -> None:
@@ -764,7 +811,14 @@ def main() -> None:
     ap.add_argument("--ring-n", type=int, default=0,
                     help="Negacyclic block size for ring-structured generation and dual shift expansion (0 = off)")
     ap.add_argument("--lean-out", type=str, default="")
+    ap.add_argument("-v", "--verbose", action="store_true", help="Enable debug logging")
+    ap.add_argument("-q", "--quiet", action="store_true", help="Suppress info logging")
     args = ap.parse_args()
+
+    if args.verbose:
+        logger.setLevel(logging.DEBUG)
+    elif args.quiet:
+        logger.setLevel(logging.WARNING)
 
     s_true_known = None
     e_true_known = None
@@ -786,7 +840,8 @@ def main() -> None:
         cfg = HybridConfig(bkz_block_size=args.bkz, d_enum=args.d_enum, ring_n=args.ring_n)
         if args.ring_n > 0:
             if args.m % args.ring_n or args.d % args.ring_n:
-                raise SystemExit("--ring-n must divide both --m and --d")
+                logger.error("--ring-n must divide both --m and --d")
+                sys.exit(1)
             A = np.zeros((args.m, args.d), dtype=np.int64)
             for br in range(args.m // args.ring_n):
                 for bc_ in range(args.d // args.ring_n):
@@ -806,22 +861,26 @@ def main() -> None:
         s_true_known = s_true
         e_true_known = e_true
 
-    sols = solve_hybrid_lwe(A, b, cfg)
-    print(f"Found {len(sols)} full FFUSE solution(s).")
+    metrics = SolverMetrics()
+    sols = solve_hybrid_lwe(A, b, cfg, metrics)
+    
+    if not sols:
+        logger.warning("No valid solutions found.")
+        return
+
     for idx, sol in enumerate(sols):
-        print(f"[{idx}] d_red={sol.d_red} d_enum={sol.d_enum} zfc_surv={sol.zfc_survivors} "
+        logger.info(f"[{idx}] d_red={sol.d_red} d_enum={sol.d_enum} zfc_surv={sol.zfc_survivors} "
               f"sixteen3_surv={sol.sixteen3_survivors} crowley_hits={sol.crowley_hits} "
-              f"tier2_hits={sol.tier2_hits} "
-              f"state=0x{sol.state_mask:02X} time={sol.elapsed_sec:.3f}s")
-        print(f"    ||s||_inf={int(np.max(np.abs(sol.s)))} ||e||_inf={int(np.max(np.abs(sol.e)))}")
-        print(f"    s={sol.s.tolist()}")
-        print(f"    e={sol.e.tolist()}")
+              f"tier2_hits={sol.tier2_hits} state=0x{sol.state_mask:02X} time={sol.elapsed_sec:.3f}s")
+        logger.info(f"    ||s||_inf={int(np.max(np.abs(sol.s)))} ||e||_inf={int(np.max(np.abs(sol.e)))}")
+        if logger.level <= logging.DEBUG:
+            logger.debug(f"    s={sol.s.tolist()}")
+            logger.debug(f"    e={sol.e.tolist()}")
         if s_true_known is not None:
-            print(f"    exact_match_s={bool(np.array_equal(sol.s, s_true_known))} "
+            logger.info(f"    exact_match_s={bool(np.array_equal(sol.s, s_true_known))} "
                   f"exact_match_e={bool(np.array_equal(sol.e, e_true_known))}")
         if args.lean_out and idx == 0:
             export_lean_witness(args.lean_out, A, b, sol, cfg.q)
-            print(f"    Exported Lean 4 witness -> {args.lean_out}")
 
 
 if __name__ == "__main__":

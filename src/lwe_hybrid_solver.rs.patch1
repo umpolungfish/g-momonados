@@ -1,0 +1,4 @@
+fn cmod(x: &BigInt, q: &BigInt) -> BigInt {
+    let r = x % q;
+    if r > q / 2 { r - q } else if r < -q / 2 { r + q } else { r }
+}

@@ -348,7 +348,7 @@ const ZFC_FE: CatalogEntry = entry(
 );
 
 // ── CLINK L8 (O_∞⁺): ⟨𐑦·𐑸·𐑾·𐑹·𐑐·𐑧·𐑲·𐑵·⊙·𐑫·𐑳·𐑟⟩ ──
-const CLINK_L8: CatalogEntry = entry(
+pub const CLINK_L8: CatalogEntry = entry(
     "clink_l8", "CLINK Layer 8 Organism — terminal ontological layer, O_∞⁺ with ⊡/∋ transcendence",
     IgPrim::if_, IgPrim::are, IgPrim::ian,
     IgPrim::or_, IgPrim::peep, IgPrim::egg,

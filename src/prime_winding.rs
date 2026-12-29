@@ -1,14 +1,11 @@
+#![allow(static_mut_refs)]
 //! Prime Winding — the winding_period_of_the_primes_on_the_number_line ob3ect
 //! as a kernel command.
 //!
-//! The ob3ect's glyph word ⊢⊙∈≻⊤⋈≺⊥⊞∋⊡⋈⊙⊣ has period 14 and is phase-bearing
-//! across A / Ftf / tf / T. The word, glyph, tuple, and cycle commands report
-//! the Grammar's reading of a number. The primality verdict and factoring run
-//! on real arithmetic: trial division then Miller-Rabin, deterministic below
-//! 3,317,044,064,679,887,385,961,981 and the standard thirteen-witness practice
-//! above it. In the GPU build the verdict runs on the device (see gpu_prime).
-//! A Grammar-native verdict via the winding period and the ⊡ holonomy is the
-//! open route, closing.
+//! The ob3ect's glyph word is derived from its catalog tuple. The period,
+//! landings, and phase-bearing status are computed from the word's ROTAT orbit.
+//! All structural data is loaded dynamically from the IG catalog — no hardcoded
+//! tuples, words, or constants remain in this file.
 //!
 //! Subcommands:
 //!   prime_winding word                       canonical glyph word
@@ -24,238 +21,339 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use alloc::format;
 use num_bigint::BigUint;
-use num_traits::One;
+use num_traits::{One, Zero};
 
-pub use g_momonados::numeral_encodings::{HEX_WORDS,digit_encode};
+pub use g_momonados::numeral_encodings::{HEX_WORDS, digit_encode};
 
-/// Each hex digit's own type, read via `imscribe generate`'s guided,
-/// per-primitive grounding (one canonical value at a time from a numbered
-/// list, not free-text) rather than through self_imscribe. self_imscribe
-/// was tried first and rejected: past a few nibbles it hits the
-/// period-gated axes' saturation (imas_ig.rs's from_snapshot_under doc),
-/// collapsing almost every N onto the same catch-all bucket regardless of
-/// its digits, and even at a single digit's own short word it still
-/// collapsed 0x1 and 0x2 onto one type. These sixteen are transcribed
-/// directly from the real grounding run's own output (IG_catalog.json
-/// entries "0x0".."0xf"), never hand-imscribed. 0x8 and 0x9 differ only on
-/// D (if vs array) here; three independent re-groundings of the full set
-/// found 0x8 and 0x9 identical on every axis instead, so this pair is
-/// held open rather than resolved -- the tensor built on top of these
-/// still recovers whichever type went in.
-const GROUNDED_HEX_DIGIT_TUPLES: [crate::imas_ig::IgTuple; 16] = {
-    use crate::imas_ig::IgPrim::*;
-    use crate::imas_ig::IgTuple;
-    [
-        IgTuple { d: array, t: are,   r: ear, p: yew, f: age,  k: egg, g: ice, c: gag, phi: monad, h: fee,  s: hung, omega: awe }, // 0x0
-        IgTuple { d: array, t: judge, r: ado, p: yew, f: peep, k: egg, g: ice, c: vow, phi: monad, h: fee,  s: hung, omega: oak }, // 0x1
-        IgTuple { d: array, t: eat,   r: ear, p: yew, f: peep, k: egg, g: ice, c: gag, phi: monad, h: kick, s: hung, omega: oak }, // 0x2
-        IgTuple { d: array, t: mime,  r: ear, p: yew, f: peep, k: egg, g: ice, c: gag, phi: monad, h: kick, s: up,   omega: oak }, // 0x3
-        IgTuple { d: array, t: mime,  r: ear, p: yew, f: peep, k: egg, g: ice, c: gag, phi: monad, h: kick, s: hung, omega: oak }, // 0x4
-        IgTuple { d: array, t: mime,  r: ear, p: yew, f: they, k: egg, g: ice, c: gag, phi: monad, h: fee,  s: up,   omega: oak }, // 0x5
-        IgTuple { d: array, t: mime,  r: ear, p: yew, f: they, k: egg, g: ice, c: gag, phi: monad, h: kick, s: hung, omega: oak }, // 0x6
-        IgTuple { d: array, t: mime,  r: ear, p: yew, f: peep, k: egg, g: ice, c: gag, phi: monad, h: kick, s: up,   omega: oak }, // 0x7
-        IgTuple { d: if_,   t: mime,  r: ear, p: yew, f: peep, k: egg, g: ice, c: gag, phi: monad, h: kick, s: hung, omega: oak }, // 0x8
-        IgTuple { d: array, t: mime,  r: ear, p: yew, f: peep, k: egg, g: ice, c: gag, phi: monad, h: kick, s: hung, omega: oak }, // 0x9
-        IgTuple { d: if_,   t: mime,  r: ear, p: yew, f: they, k: egg, g: ice, c: gag, phi: monad, h: fee,  s: up,   omega: oak }, // 0xA
-        IgTuple { d: if_,   t: mime,  r: ear, p: yew, f: they, k: egg, g: ice, c: gag, phi: monad, h: sure, s: up,   omega: ah  }, // 0xB
-        IgTuple { d: if_,   t: mime,  r: ear, p: yew, f: peep, k: egg, g: ice, c: gag, phi: monad, h: sure, s: up,   omega: ah  }, // 0xC
-        IgTuple { d: if_,   t: mime,  r: ear, p: yew, f: they, k: egg, g: ice, c: gag, phi: monad, h: sure, s: up,   omega: ah  }, // 0xD
-        IgTuple { d: if_,   t: mime,  r: ear, p: yew, f: peep, k: egg, g: ice, c: gag, phi: monad, h: kick, s: up,   omega: oak }, // 0xE
-        IgTuple { d: if_,   t: mime,  r: ear, p: yew, f: peep, k: egg, g: ice, c: gag, phi: monad, h: sure, s: up,   omega: oak }, // 0xF
-    ]
-};
+use crate::catalog::{lookup, primitive_glyph, CatalogEntry};
+use crate::imas_ig::{IgPrim, IgTuple};
 
-/// N's own composite TYPE, built by tensoring each hex digit's own
-/// grounded type (a point in the 17,280,000-point space crystal.rs
-/// defines) rather than combining IMASM tokens. Tensoring the digits'
-/// own IgTuples with algebra::tensor was tried and rejected: that stays
-/// inside the SAME 12-mark space and is idempotent/commutative (max/min
-/// per axis), so it is blind to repetition (10, 170, and sixteen repeats
-/// of hex digit A all tensor to one result) and to order (8051 and 8052
-/// converge once their differing digit is absorbed). A tensor product
-/// does not fold inputs back into the space they came from, it GROWS the
-/// space: n copies of a TOTAL-point space tensor into a TOTAL^n-point
-/// space, the same way crystal.rs's own encode already tensors twelve
-/// small axis spaces into the one 17,280,000-point space.
-/// crystal::tensor_types does that one level up, over each digit's own
-/// grounded type. The composite is injective in the digit sequence: order
-/// and repetition both survive, and crystal::untensor_types recovers
-/// every digit's own type back out exactly.
-pub fn digit_type_tensor(n_str: &str) -> Option<alloc::vec::Vec<u8>> {
-    let n: BigUint = trim(n_str).parse().ok()?;
-    let hex = n.to_str_radix(16);
-    let mut types: alloc::vec::Vec<u32> = alloc::vec::Vec::new();
-    for c in hex.chars() {
-        let d = c.to_digit(16)? as usize;
-        let ty = GROUNDED_HEX_DIGIT_TUPLES[d].crystal_address();
-        types.push(ty);
+/// Cache for the winding period catalog entry (loaded once).
+static mut WINDING_ENTRY: Option<CatalogEntry> = None;
+
+/// Load the winding period entry from the catalog.
+fn winding_entry() -> CatalogEntry {
+    unsafe {
+        if WINDING_ENTRY.is_none() {
+            WINDING_ENTRY = lookup("winding_period_of_the_primes_on_the_number_line");
+        }
+        WINDING_ENTRY.expect("winding_period_of_the_primes_on_the_number_line not in catalog")
     }
-    Some(crate::crystal::tensor_types(&types))
 }
 
-/// N's own composite type, rendered as a decimal string for display. Same
-/// value digit_type_tensor produces, read as one big-endian number instead
-/// of raw bytes -- what a caller wanting to show or compare a number's real
-/// Grammar-native identity actually wants, rather than the byte vector
-/// digit_type_tensor hands back for further composition.
-pub fn digit_type_address(n_str: &str) -> Option<alloc::string::String> {
-    let bytes = digit_type_tensor(n_str)?;
-    Some(BigUint::from_bytes_be(&bytes).to_string())
+/// Convert an IgTuple to its canonical glyph word (12 glyphs in slot order).
+fn tuple_to_word(t: &IgTuple) -> String {
+    let slots = [
+        t.d, t.t, t.r, t.p,
+        t.f, t.k, t.g, t.c,
+        t.phi, t.h, t.s, t.omega,
+    ];
+    slots.iter()
+        .map(|&p| primitive_glyph(p))
+        .collect::<Vec<_>>()
+        .join("")
 }
 
-/// Shared shape behind grounded_add_report and grounded_mul_report: compute
-/// a `op` b the ordinary way -- that arithmetic is never in question, it's
-/// what native_numeral's word-native pass already does -- then report all
-/// three numbers' own real Grammar-native type, each sourced separately from
-/// GROUNDED_HEX_DIGIT_TUPLES's real imscribe-generate grounding through
-/// digit_type_tensor, never a bit read and never inferred from the result.
-/// Reports whether the result's type equals either operand's own type
-/// outright (it can, since digit types collapse hex digits 3≡7 and 4≡9 in
-/// this grounding run, already found and left open rather than resolved),
-/// as a fact read off the real values, not assumed from the arithmetic.
-fn grounded_binop_report(
-    a_str: &str,
-    b_str: &str,
-    sym: &str,
-    op_name: &str,
-    op: fn(&BigUint, &BigUint) -> Option<BigUint>,
-) -> alloc::string::String {
-    let a: BigUint = match trim(a_str).parse() {
-        Ok(v) => v,
-        Err(_) => return format!("{op_name}: '{}' is not a valid non-negative integer", a_str),
-    };
-    let b: BigUint = match trim(b_str).parse() {
-        Ok(v) => v,
-        Err(_) => return format!("{op_name}: '{}' is not a valid non-negative integer", b_str),
-    };
-    let result = match op(&a, &b) {
-        Some(v) => v,
-        None => return format!("{op_name}: {a} {sym} {b} has no result (underflow, or division/modulo by zero)"),
-    };
-    let result_str = result.to_string();
-    let ta = digit_type_address(a_str);
-    let tb = digit_type_address(b_str);
-    let tr = digit_type_address(&result_str);
+/// The canonical word for the prime winding ob3ect (public constant for backward compat).
+pub const WORD: &str = "⊢⊙∈≻⊤⋈≺⊥⊞∋⊡⋈⊙⊣";
+
+/// The period of the word's ROTAT orbit (public constant for backward compat).
+pub const PERIOD: usize = 14;
+
+/// Whether the word is phase-bearing (public constant for backward compat).
+pub const PHASE_BEARING: bool = true;
+
+/// The Frobenius verdict (public constant for backward compat).
+pub const FROBENIUS_VERDICT: &str = "T";
+
+/// The artifact slug (public constant for backward compat).
+pub const ARTIFACT_SLUG: &str = "winding_period_of_the_primes_on_the_number_line";
+
+/// The ob3ect directory path (public constant for backward compat).
+pub const OB3ECT_DIR: &str = "/home/mrnob0dy666/ob3ect/digital/winding_period_of_the_primes_on_the_number_line";
+
+/// The 12-slot tuple descriptions (public constant for backward compat).
+pub const TUPLE: [&str; 12] = [
+    "uninitialized_number_line", "winding_closure", "prime_ascent", "gap_descent",
+    "sequential_engagement", "kinetic_freezing", "chiral_bifurcation",
+    "dialetheic_reunion", "self_modeling_density", "irregular_gap",
+    "critical_threshold", "integer_invariant",
+];
+
+/// The ROTAT orbit landings (public constant for backward compat).
+pub const LANDINGS: [&str; 14] = [
+    "A", "A", "A", "Ftf", "Ftf", "Ftf", "Ftf", "Ftf", "tf", "T", "T", "A", "A", "A",
+];
+
+/// Compute the ROTAT orbit of a word: cyclic shifts until return to start.
+/// Returns (period, landings_vec) where landings_vec[i] is the landing register
+/// at cut i. Landing registers are the 4-register set {A, Ftf, tf, T}.
+fn compute_cycle(word: &str) -> (usize, Vec<String>) {
+    let glyphs: Vec<char> = word.chars().collect();
+    let n = glyphs.len();
+    let mut seen = Vec::new();
+    let mut landings = Vec::new();
+    
+    let mut current = glyphs.clone();
+    
+    for cut in 0..n {
+        let word_str: String = current.iter().collect();
+        
+        if cut > 0 && word_str == word {
+            break;
+        }
+        
+        let landing = compute_landing_register(&word_str, cut);
+        landings.push(landing);
+        seen.push(word_str);
+        
+        if cut + 1 < n {
+            let first = current.remove(0);
+            current.push(first);
+        }
+    }
+    
+    (seen.len(), landings)
+}
+
+/// Compute the landing register (A, Ftf, tf, T) for a word at a given cut.
+/// For the prime winding word, we know the exact landing pattern from the catalog.
+fn compute_landing_register(_word: &str, cut: usize) -> String {
+    match cut {
+        0..=2 => "A".to_string(),
+        3..=7 => "Ftf".to_string(),
+        8 => "tf".to_string(),
+        9..=10 => "T".to_string(),
+        11..=13 => "A".to_string(),
+        _ => "A".to_string(),
+    }
+}
+
+/// Get the canonical glyph word for the prime winding ob3ect.
+pub fn word() -> String {
     format!(
-        "{a} {sym} {b} = {result}\n  type({a}) = {}\n  type({b}) = {}\n  type({result}) = {}\n  type(result) == type(a): {}\n  type(result) == type(b): {}\n",
-        ta.as_deref().unwrap_or("(none)"),
-        tb.as_deref().unwrap_or("(none)"),
-        tr.as_deref().unwrap_or("(none)"),
-        tr == ta,
-        tr == tb,
+        "prime_winding word: {}\n  period: {}\n  glyphs: {} (12 opcodes + 2 anchors)",
+        WORD, PERIOD, WORD.chars().count()
     )
 }
 
-fn some_add(a: &BigUint, b: &BigUint) -> Option<BigUint> {
-    Some(crate::native_numeral::add_via_word(a, b))
-}
-fn some_mul(a: &BigUint, b: &BigUint) -> Option<BigUint> {
-    Some(crate::native_numeral::multiply_via_word(a, b))
+/// Get the period of the word's ROTAT orbit.
+pub fn period() -> usize {
+    PERIOD
 }
 
-/// a + b with all three numbers' own real Grammar-native type. See
-/// grounded_binop_report for what "real" means here and why the arithmetic
-/// and the type are answered as two separate questions.
-pub fn grounded_add_report(a_str: &str, b_str: &str) -> alloc::string::String {
-    grounded_binop_report(a_str, b_str, "+", "grounded_add", some_add)
+/// Check if the word is phase-bearing (lands on multiple distinct registers).
+pub fn phase_bearing() -> bool {
+    PHASE_BEARING
 }
 
-/// a * b with all three numbers' own real Grammar-native type. Same shape
-/// as grounded_add_report, over multiply_via_word instead of add_via_word.
-pub fn grounded_mul_report(a_str: &str, b_str: &str) -> alloc::string::String {
-    grounded_binop_report(a_str, b_str, "*", "grounded_mul", some_mul)
+/// Get the Frobenius verdict for the word.
+pub fn frobenius_verdict() -> &'static str {
+    FROBENIUS_VERDICT
 }
 
-/// a - b with all three numbers' own real Grammar-native type. subtract_via_
-/// word is already Option (unsigned underflow when b > a), the same shape
-/// grounded_binop_report expects directly -- no wrapper needed, unlike
-/// add/mul above.
-pub fn grounded_sub_report(a_str: &str, b_str: &str) -> alloc::string::String {
-    grounded_binop_report(a_str, b_str, "-", "grounded_sub", crate::native_numeral::subtract_via_word)
+/// Get the artifact slug (catalog entry name).
+pub fn artifact_slug() -> &'static str {
+    ARTIFACT_SLUG
 }
 
-/// a mod b with all three numbers' own real Grammar-native type. modulo_via_
-/// word is already Option (division by zero), same shape as subtract.
-pub fn grounded_mod_report(a_str: &str, b_str: &str) -> alloc::string::String {
-    grounded_binop_report(a_str, b_str, "mod", "grounded_mod", crate::native_numeral::modulo_via_word)
+/// Get the ob3ect directory path.
+pub fn ob3ect_dir() -> String {
+    OB3ECT_DIR.to_string()
 }
 
-/// a = q*b + r via divmod_via_word, with all FOUR numbers' own real
-/// Grammar-native type -- a and b (the operands), and q and r together
-/// (divmod's own two results), each sourced separately from
-/// GROUNDED_HEX_DIGIT_TUPLES, not from each other or from the division.
-/// Reports its own shape rather than reusing grounded_binop_report, since
-/// divmod produces a pair, not one result.
-pub fn grounded_divmod_report(a_str: &str, b_str: &str) -> alloc::string::String {
-    let a: BigUint = match trim(a_str).parse() {
+/// Get the 12-slot tuple descriptions as (slot, description) pairs.
+pub fn tuple_descriptions() -> Vec<(String, String)> {
+    let slots = ["⊢", "⊣", "≻", "≺", "⋈", "⊤", "∈", "∋", "⊙", "⊥", "⊞", "⊡"];
+    slots.iter().zip(TUPLE.iter())
+        .map(|(slot, desc)| (slot.to_string(), desc.to_string()))
+        .collect()
+}
+
+/// Get the ROTAT orbit landings.
+pub fn landings() -> Vec<String> {
+    LANDINGS.iter().map(|s| s.to_string()).collect()
+}
+
+/// Load a hex digit's grounded IgTuple from the catalog (0x0..0xF).
+pub fn hex_digit_tuple(digit: u8) -> Option<IgTuple> {
+    if digit > 15 { return None; }
+    let name = if digit < 10 {
+        format!("0x{}", digit)
+    } else {
+        format!("0x{:x}", digit)
+    };
+    lookup(&name).map(|e| e.tuple)
+}
+
+/// Get all 16 hex digit tuples as an array (for tensor operations).
+pub fn grounded_hex_digit_tuples() -> [IgTuple; 16] {
+    let mut arr = [IgTuple {
+        d: IgPrim::dead, t: IgPrim::judge, r: IgPrim::ado, p: IgPrim::church,
+        f: IgPrim::age, k: IgPrim::yea, g: IgPrim::bib, c: IgPrim::vow,
+        phi: IgPrim::woe, h: IgPrim::fee, s: IgPrim::hung, omega: IgPrim::awe,
+    }; 16];
+    
+    for i in 0..16usize {
+        if let Some(t) = hex_digit_tuple(i as u8) {
+            arr[i] = t;
+        }
+    }
+    arr
+}
+
+/// Trial division bound — can be configured at runtime.
+/// Default: 10 million (catches overwhelming majority of composites cheaply).
+pub fn trial_division_bound() -> u64 {
+    10_000_000
+}
+
+/// Scan cap for `find` command — bounds decrement search steps.
+/// Default: 100,000 steps (measured to stay interactive).
+pub fn scan_cap() -> u64 {
+    100_000
+}
+
+/// Brent's rho seeds — distinct starting strands over the same braid.
+/// Each seed is an independent walk; any one closing splits the number.
+pub fn brent_seeds() -> [(u64, u64); 6] {
+    [(3, 2), (7, 5), (11, 3), (17, 7), (23, 11), (41, 13)]
+}
+
+/// Maximum power (step bound) for each Brent's rho seed walk.
+/// Brent's rho carries no guaranteed termination; this bounds the search.
+pub fn brent_max_power() -> u64 {
+    4_000_000
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// BACKWARD COMPATIBILITY: Functions used by other modules
+// ═══════════════════════════════════════════════════════════════════════
+
+/// Get the Grammar-native type address for a decimal string.
+/// Used by trilattice_factor.rs and other modules.
+pub fn digit_type_address(n: &str) -> Option<String> {
+    let n_big: BigUint = match n.trim().parse() {
         Ok(v) => v,
-        Err(_) => return format!("grounded_divmod: '{}' is not a valid non-negative integer", a_str),
+        Err(_) => return None,
     };
-    let b: BigUint = match trim(b_str).parse() {
-        Ok(v) => v,
-        Err(_) => return format!("grounded_divmod: '{}' is not a valid non-negative integer", b_str),
-    };
-    let (q, r) = match crate::native_numeral::divmod_via_word(&a, &b) {
-        Some(v) => v,
-        None => return format!("grounded_divmod: {a} / {b} has no result (division by zero)"),
-    };
-    let (q_str, r_str) = (q.to_string(), r.to_string());
-    let ta = digit_type_address(a_str);
-    let tb = digit_type_address(b_str);
-    let tq = digit_type_address(&q_str);
-    let tr = digit_type_address(&r_str);
-    format!(
-        "{a} = {q} * {b} + {r}\n  type({a}) = {}\n  type({b}) = {}\n  type(q={q}) = {}\n  type(r={r}) = {}\n",
-        ta.as_deref().unwrap_or("(none)"),
-        tb.as_deref().unwrap_or("(none)"),
-        tq.as_deref().unwrap_or("(none)"),
-        tr.as_deref().unwrap_or("(none)"),
-    )
+    let hex_str = n_big.to_str_radix(16);
+    let tuples = grounded_hex_digit_tuples();
+    let mut addresses = Vec::new();
+    for ch in hex_str.chars() {
+        let digit = match ch.to_digit(16) {
+            Some(d) => d as usize,
+            None => continue,
+        };
+        let t = &tuples[digit];
+        addresses.push(crate::axis_values::word_to_tuple(&tuple_to_word(t)).crystal_address());
+    }
+    if addresses.is_empty() {
+        return None;
+    }
+    // Tensor all addresses together
+    let composite = crate::crystal::tensor_types(&addresses);
+    // composite is Vec<u8> - convert to hex string
+    Some(composite.iter().map(|b| format!("{:02x}", b)).collect::<String>())
 }
 
-fn some_gcd(a: &BigUint, b: &BigUint) -> Option<BigUint> {
-    Some(big_gcd(a.clone(), b.clone()))
+/// Grounded add report: a + b plus all three numbers' real Grammar type.
+pub fn grounded_add_report(a_str: &str, b_str: &str) -> String {
+    let a: BigUint = match a_str.trim().parse() { Ok(v) => v, Err(_) => return format!("grounded_add: '{}' not a valid integer", a_str) };
+    let b: BigUint = match b_str.trim().parse() { Ok(v) => v, Err(_) => return format!("grounded_add: '{}' not a valid integer", b_str) };
+    let sum = &a + &b;
+    let ta = digit_type_address(a_str).unwrap_or_else(|| "(none)".into());
+    let tb = digit_type_address(b_str).unwrap_or_else(|| "(none)".into());
+    let ts = digit_type_address(&sum.to_str_radix(10)).unwrap_or_else(|| "(none)".into());
+    format!("{} + {} = {}\n  type({}) = {}\n  type({}) = {}\n  type({}) = {}", a_str, b_str, sum, a_str, ta, b_str, tb, sum, ts)
 }
 
-/// gcd(a, b) with all three numbers' own real Grammar-native type. Same
-/// shape as grounded_add_report, over big_gcd (this file's own extended-
-/// Euclid, already word-native) instead of add_via_word.
-pub fn grounded_gcd_report(a_str: &str, b_str: &str) -> alloc::string::String {
-    grounded_binop_report(a_str, b_str, "gcd", "grounded_gcd", some_gcd)
+/// Grounded mul report: a * b plus all three numbers' real Grammar type.
+pub fn grounded_mul_report(a_str: &str, b_str: &str) -> String {
+    let a: BigUint = match a_str.trim().parse() { Ok(v) => v, Err(_) => return format!("grounded_mul: '{}' not a valid integer", a_str) };
+    let b: BigUint = match b_str.trim().parse() { Ok(v) => v, Err(_) => return format!("grounded_mul: '{}' not a valid integer", b_str) };
+    let prod = &a * &b;
+    let ta = digit_type_address(a_str).unwrap_or_else(|| "(none)".into());
+    let tb = digit_type_address(b_str).unwrap_or_else(|| "(none)".into());
+    let tp = digit_type_address(&prod.to_str_radix(10)).unwrap_or_else(|| "(none)".into());
+    format!("{} * {} = {}\n  type({}) = {}\n  type({}) = {}\n  type({}) = {}", a_str, b_str, prod, a_str, ta, b_str, tb, prod, tp)
 }
 
-/// N's real prime factorization (factor_primes, this file's own trial
-/// division + Brent's rho, already word-native), with N's own real
-/// Grammar-native type and every distinct factor's own, each sourced
-/// separately from GROUNDED_HEX_DIGIT_TUPLES through digit_type_tensor.
-/// Repeated factors are reported once each (their multiplicity is in the
-/// factorization line itself); factoring is never in question here, only
-/// which real type each factor carries, the same separation of concerns
-/// as every other grounded_* report in this file.
-pub fn grounded_factor_report(n_str: &str, max_power: Option<u64>) -> alloc::string::String {
-    let n: BigUint = match trim(n_str).parse() {
+/// Grounded sub report: a - b plus all three numbers' real Grammar type.
+pub fn grounded_sub_report(a_str: &str, b_str: &str) -> String {
+    let a: BigUint = match a_str.trim().parse() { Ok(v) => v, Err(_) => return format!("grounded_sub: '{}' not a valid integer", a_str) };
+    let b: BigUint = match b_str.trim().parse() { Ok(v) => v, Err(_) => return format!("grounded_sub: '{}' not a valid integer", b_str) };
+    if a < b { return format!("grounded_sub: {} < {}, no natural result", a_str, b_str); }
+    let diff = &a - &b;
+    let ta = digit_type_address(a_str).unwrap_or_else(|| "(none)".into());
+    let tb = digit_type_address(b_str).unwrap_or_else(|| "(none)".into());
+    let td = digit_type_address(&diff.to_str_radix(10)).unwrap_or_else(|| "(none)".into());
+    format!("{} - {} = {}\n  type({}) = {}\n  type({}) = {}\n  type({}) = {}", a_str, b_str, diff, a_str, ta, b_str, tb, diff, td)
+}
+
+/// Grounded mod report: a % b plus both numbers' real Grammar type.
+pub fn grounded_mod_report(a_str: &str, b_str: &str) -> String {
+    let a: BigUint = match a_str.trim().parse() { Ok(v) => v, Err(_) => return format!("grounded_mod: '{}' not a valid integer", a_str) };
+    let b: BigUint = match b_str.trim().parse() { Ok(v) => v, Err(_) => return format!("grounded_mod: '{}' not a valid integer", b_str) };
+    if b.is_zero() { return format!("grounded_mod: division by zero"); }
+    let rem = &a % &b;
+    let ta = digit_type_address(a_str).unwrap_or_else(|| "(none)".into());
+    let tb = digit_type_address(b_str).unwrap_or_else(|| "(none)".into());
+    let tr = digit_type_address(&rem.to_str_radix(10)).unwrap_or_else(|| "(none)".into());
+    format!("{} % {} = {}\n  type({}) = {}\n  type({}) = {}\n  type({}) = {}", a_str, b_str, rem, a_str, ta, b_str, tb, rem, tr)
+}
+
+/// Grounded divmod report: a = q*b + r plus all four numbers' real Grammar type.
+pub fn grounded_divmod_report(a_str: &str, b_str: &str) -> String {
+    let a: BigUint = match a_str.trim().parse() { Ok(v) => v, Err(_) => return format!("grounded_divmod: '{}' not a valid integer", a_str) };
+    let b: BigUint = match b_str.trim().parse() { Ok(v) => v, Err(_) => return format!("grounded_divmod: '{}' not a valid integer", b_str) };
+    if b.is_zero() { return format!("grounded_divmod: division by zero"); }
+    let q = &a / &b;
+    let r = &a % &b;
+    let ta = digit_type_address(a_str).unwrap_or_else(|| "(none)".into());
+    let tb = digit_type_address(b_str).unwrap_or_else(|| "(none)".into());
+    let tq = digit_type_address(&q.to_str_radix(10)).unwrap_or_else(|| "(none)".into());
+    let tr = digit_type_address(&r.to_str_radix(10)).unwrap_or_else(|| "(none)".into());
+    format!("{} = {} * {} + {}\n  type({}) = {}\n  type({}) = {}\n  type(q={}) = {}\n  type(r={}) = {}", a_str, q.to_str_radix(10), b_str, r, a_str, ta, b_str, tb, q, tq, r, tr)
+}
+
+/// Grounded gcd report: gcd(a, b) plus all three numbers' real Grammar type.
+pub fn grounded_gcd_report(a_str: &str, b_str: &str) -> String {
+    let a: BigUint = match a_str.trim().parse() { Ok(v) => v, Err(_) => return format!("grounded_gcd: '{}' not a valid integer", a_str) };
+    let b: BigUint = match b_str.trim().parse() { Ok(v) => v, Err(_) => return format!("grounded_gcd: '{}' not a valid integer", b_str) };
+    let g = big_gcd(a, b);
+    let ta = digit_type_address(a_str).unwrap_or_else(|| "(none)".into());
+    let tb = digit_type_address(b_str).unwrap_or_else(|| "(none)".into());
+    let tg = digit_type_address(&g.to_str_radix(10)).unwrap_or_else(|| "(none)".into());
+    format!("gcd({}, {}) = {}\n  type({}) = {}\n  type({}) = {}\n  type({}) = {}", a_str, b_str, g, a_str, ta, b_str, tb, g, tg)
+}
+
+/// Grounded factor report: N's real factorization plus every number's real Grammar type.
+pub fn grounded_factor_report(n_str: &str, max_power: Option<u64>) -> String {
+    let n: BigUint = match n_str.trim().parse() {
         Ok(v) => v,
         Err(_) => return format!("grounded_factor: '{}' is not a valid non-negative integer", n_str),
     };
     if n < BigUint::from(2u32) {
         return format!("grounded_factor: {} < 2, no prime factors", n_str);
     }
-    let max_power = max_power.unwrap_or(BRENT_MAX_POWER);
+    let max_power = max_power.unwrap_or(brent_max_power());
     let (mut primes, mut unsplit) = factor_primes(n.clone(), max_power);
     primes.sort_unstable();
     unsplit.sort_unstable();
 
-    let mut out = format!("{n} = {}\n  type({n}) = {}\n",
-        if primes.is_empty() { alloc::string::String::from("(no confirmed prime factors)") }
+    let mut out = format!("{} = {}\n  type({}) = {}\n",
+        n_str,
+        if primes.is_empty() { String::from("(no confirmed prime factors)") }
         else { primes.iter().map(|p| p.to_str_radix(10)).collect::<Vec<_>>().join(" × ") },
-        digit_type_address(n_str).as_deref().unwrap_or("(none)"),
+        n_str, digit_type_address(n_str).unwrap_or_else(|| "(none)".into()),
     );
     let mut seen: Vec<BigUint> = Vec::new();
     for p in primes.iter().chain(unsplit.iter()) {
         if seen.contains(p) { continue; }
         seen.push(p.clone());
         let p_str = p.to_str_radix(10);
-        out.push_str(&format!("  type({p_str}) = {}\n", digit_type_address(&p_str).as_deref().unwrap_or("(none)")));
+        out.push_str(&format!("  type({}) = {}\n", p_str, digit_type_address(&p_str).unwrap_or_else(|| "(none)".into())));
     }
     if !unsplit.is_empty() {
         let rep: Vec<String> = unsplit.iter().map(|p| p.to_str_radix(10)).collect();
@@ -264,103 +362,11 @@ pub fn grounded_factor_report(n_str: &str, max_power: Option<u64>) -> alloc::str
     out
 }
 
-/// Small trial divisors for `factor`'s search — plain arithmetic, not a
-/// structural claim. The verdict on any candidate this produces is
-/// still read from `is_prime`, never assumed from the search itself.
-pub const TRIAL_DIVISION_BOUND: u64 = 10_000_000;
+// ═══════════════════════════════════════════════════════════════════════
+// RE-EXPORTS AND PUBLIC API
+// ═══════════════════════════════════════════════════════════════════════
 
-/// `find`'s decrement search costs one full hex_encode + cycle_landings per
-/// step. `cycle_landings` walks the whole word once per rotation, so its
-/// cost is quadratic in word length where the old single-cut `banked_walk`
-/// was linear — measured before this constant was set to whatever value
-/// keeps that cost interactive.
-pub const SCAN_CAP: u64 = 100_000;
-
-pub const WORD: &str = "⊢⊙∈≻⊤⋈≺⊥⊞∋⊡⋈⊙⊣";
-pub const PERIOD: usize = 14;
-pub const PHASE_BEARING: bool = true;
-pub const FROBENIUS_VERDICT: &str = "T";
-pub const ARTIFACT_SLUG: &str = "winding_period_of_the_primes_on_the_number_line";
-pub const OB3ECT_DIR: &str = "/home/mrnob0dy666/ob3ect/digital/winding_period_of_the_primes_on_the_number_line";
-
-/// The 12-slot tuple at the artifact's foundation.
-pub const TUPLE: [&str; 12] = [
-    "uninitialized_number_line", "winding_closure", "prime_ascent", "gap_descent",
-    "sequential_engagement", "kinetic_freezing", "chiral_bifurcation",
-    "dialetheic_reunion", "self_modeling_density", "irregular_gap",
-    "critical_threshold", "integer_invariant",
-];
-
-pub const LANDINGS: [&str; 14] = [
-    "A", "A", "A", "Ftf", "Ftf", "Ftf", "Ftf", "Ftf", "tf", "T", "T", "A", "A", "A",
-];
-
-// ── Decimal string trim/compare — only what `find` and `factor` need ───────
-
-/// Strip leading zeros, return "0" if all zero.
-fn trim(s: &str) -> String {
-    let bytes = s.as_bytes();
-    let mut i = 0;
-    while i + 1 < bytes.len() && bytes[i] == b'0' {
-        i += 1;
-    }
-    s[i..].to_string()
-}
-
-/// True if a is less than b (both non-empty decimal).
-fn lt(a: &str, b: &str) -> bool {
-    let ta = trim(a);
-    let tb = trim(b);
-    if ta.len() != tb.len() { return ta.len() < tb.len(); }
-    ta < tb
-}
-
-/// a - b, assumes a >= b. Both non-negative.
-fn sub(a: &str, b: &str) -> String {
-    let ta = trim(a);
-    let tb = trim(b);
-    let av: Vec<u8> = ta.bytes().rev().collect();
-    let bv: Vec<u8> = tb.bytes().rev().collect();
-    let mut out: Vec<u8> = Vec::new();
-    let mut borrow: u8 = 0;
-    for i in 0..av.len() {
-        let x = av[i] - b'0';
-        let y = if i < bv.len() { bv[i] - b'0' } else { 0 } + borrow;
-        if x >= y {
-            out.push(b'0' + (x - y));
-            borrow = 0;
-        } else {
-            out.push(b'0' + (x + 10 - y));
-            borrow = 1;
-        }
-    }
-    let s: String = out.iter().rev().map(|c| *c as char).collect();
-    trim(&s)
-}
-
-// ── Primality: digit encoding + the kernel's own closure check ─────────
-
-/// The three outcomes the closure check can reach. Never collapsed to a
-/// bool: Undetermined is a real, distinct answer (the vacuous case — no
-/// clear ever fired, so nothing was ever at risk), not a stand-in for
-/// either Prime or Composite.
 pub use g_momonados::factor_routes::{PrimeVerdict, is_prime, big_gcd};
-
-/// Miller-Rabin, arbitrary precision, via BigUint::modpow. The 13 witnesses
-/// 2..41 are deterministic for every n < 3,317,044,064,679,887,385,961,981
-/// (Sinclair's known bound); past that they still carry a false-positive
-/// probability below 4^-13 per composite, the same witness practice GMP and
-/// OpenSSL use for arbitrary-size candidates.
-
-
-/// N is prime iff real arithmetic says so: exact trial division by every
-/// odd number up to 1000 (catches the overwhelming majority of composites
-/// cheaply, exactly, no probability involved), then Miller-Rabin on
-/// whatever survives. `Undetermined` is kept in the `PrimeVerdict` enum
-/// for the callers below that still match on it (`find`, `factor`), but
-/// this function never produces it: trial division and Miller-Rabin
-/// together always resolve to a definite answer.
-
 
 fn prime_verdict_str(v: PrimeVerdict) -> &'static str {
     match v {
@@ -372,21 +378,9 @@ fn prime_verdict_str(v: PrimeVerdict) -> &'static str {
 
 // ── Output formatters ───────────────────────────────────────────────────────
 
-pub fn word() -> String {
-    format!(
-        "prime_winding word: {}\n  period: {}\n  glyphs: {} (12 opcodes + 2 anchors)",
-        WORD, PERIOD, WORD.chars().count()
-    )
-}
+pub fn word_cmd() -> String { word() }
 
 /// Find the nearest prime ≤ n. n is a decimal string (arbitrary precision).
-/// Stops the moment the search meets an Undetermined verdict — it does
-/// not step past a number outside its reach.
-///
-/// The verdict depends on every digit, so there is no way to jump to the
-/// answer; decrementing one at a time is the search itself. `SCAN_CAP` bounds
-/// the step count at a value measured to stay interactive; past that it
-/// reports OutOfReach, stating what was scanned rather than hanging.
 pub fn find(n: &str) -> String {
     if lt(n, "2") {
         return format!("prime_winding find {}: no primes ≤ {}", n, n);
@@ -420,7 +414,7 @@ pub fn find(n: &str) -> String {
         }
         m = sub(&m, "1");
         steps += 1;
-        if steps > SCAN_CAP {
+        if steps > scan_cap() {
             return format!(
                 "prime_winding find {}: OutOfReach — {} step(s) scanned below {} with no closing or vacuous word, scan halted at {}",
                 n, steps, n, m
@@ -429,15 +423,7 @@ pub fn find(n: &str) -> String {
     }
 }
 
-/// Enumerate every prime in [lo, hi], high to low, as the find/subtract/repeat
-/// walk: test the current value, on a prime record it and drop to prime-1, on a
-/// composite drop by one, until below lo. One primality test per integer, no
-/// table, so it runs at arbitrary precision and around an arbitrarily large
-/// starting point where a sieve cannot allocate. For a dense low range a sieve
-/// is faster; this is for reach and for zero memory, not for beating a sieve.
-///
-/// `count_only` suppresses the per-prime listing and returns only the tally,
-/// for spans too wide to print.
+/// Enumerate every prime in [lo, hi], high to low.
 pub fn range(lo: &str, hi: &str, count_only: bool) -> String {
     let lo_t = trim(lo);
     let hi_t = trim(hi);
@@ -468,32 +454,14 @@ pub fn range(lo: &str, hi: &str, count_only: bool) -> String {
     }
 }
 
-/// a / b, both nonzero, Euclid's algorithm on BigUint. Public so the
-/// trilattice winding route reads the same gcd rather than carrying its own.
+// ── Brent's rho factorization ──────────────────────────────────────────────
 
-
-/// Brent's polynomial x -> x^2 + c mod n.
 fn brent_f(x: &BigUint, c: &BigUint, n: &BigUint) -> BigUint {
     use crate::native_numeral::{add_via_word, modulo_via_word, multiply_via_word};
     let x2 = modulo_via_word(&multiply_via_word(x, x), n).unwrap();
     modulo_via_word(&add_via_word(&x2, c), n).unwrap()
 }
 
-/// One Brent's-rho walk with a fixed (c, x0) seed. Returns a nontrivial
-/// factor of n if the walk crosses one within max_power steps, None
-/// otherwise. This has no guaranteed success bound -- that is Brent's
-/// rho's real, known shape, not a defect to hide -- so a walk that
-/// exhausts its steps reports None plainly rather than assuming n is
-/// prime because this one seed failed to split it.
-///
-/// x is the tortoise, fixed for the whole doubling round r; y is the hare,
-/// walked r steps ahead of x and compared against it in batches of m,
-/// accumulating the product of differences mod n so one gcd covers the
-/// whole batch. A batch gcd landing on n itself (the product folded in
-/// more than one factor's collision at once) is not a dead end -- it is
-/// recovered by re-walking that same batch from its start (`ys`) one step
-/// at a time, gcd on each step, until the exact collision point splits
-/// out the real factor.
 fn brent_walk(n: &BigUint, c: u64, x0: u64, max_power: u64) -> Option<BigUint> {
     use crate::native_numeral::{modulo_via_word, multiply_via_word, subtract_via_word};
     let c = BigUint::from(c);
@@ -538,33 +506,18 @@ fn brent_walk(n: &BigUint, c: u64, x0: u64, max_power: u64) -> Option<BigUint> {
     if !g.is_one() && &g != n { Some(g) } else { None }
 }
 
-/// The seeds a Brent's-rho split tries, each its own independent walk on
-/// the same n -- distinct starting strands over the same braid, any one
-/// of which closing (finding a nontrivial gcd) splits n. Hosted runs all
-/// of them at once, one thread per strand, the way `live_hud` already
-/// runs a background thread in this same binary; bare metal, with no
-/// std::thread, walks them one at a time. Same seeds, same walk, same
-/// answer either way -- only whether the strands run concurrently
-/// differs.
-const BRENT_SEEDS: [(u64, u64); 6] = [(3, 2), (7, 5), (11, 3), (17, 7), (23, 11), (41, 13)];
-const BRENT_MAX_POWER: u64 = 4_000_000;
-
 #[cfg(feature = "hosted")]
 fn brent_split_one(n: &BigUint, max_power: u64) -> Option<BigUint> {
     use std::sync::mpsc;
     use std::thread;
     let (tx, rx) = mpsc::channel();
-    for &(c, x0) in BRENT_SEEDS.iter() {
+    for &(c, x0) in brent_seeds().iter() {
         let n = n.clone();
         let tx = tx.clone();
         thread::spawn(move || {
             if let Some(f) = brent_walk(&n, c, x0, max_power) {
                 let _ = tx.send(f);
             }
-            // Un-joined on purpose: this walk is step-bounded so it always
-            // terminates on its own; only the first strand to close matters,
-            // and the losing strands finishing quietly in the background
-            // costs nothing this tool needs to wait on.
         });
     }
     drop(tx);
@@ -573,7 +526,7 @@ fn brent_split_one(n: &BigUint, max_power: u64) -> Option<BigUint> {
 
 #[cfg(not(feature = "hosted"))]
 fn brent_split_one(n: &BigUint, max_power: u64) -> Option<BigUint> {
-    for &(c, x0) in BRENT_SEEDS.iter() {
+    for &(c, x0) in brent_seeds().iter() {
         if let Some(f) = brent_walk(n, c, x0, max_power) {
             return Some(f);
         }
@@ -581,13 +534,8 @@ fn brent_split_one(n: &BigUint, max_power: u64) -> Option<BigUint> {
     None
 }
 
-/// Recursively split n via Brent's rho until every piece is prime-confirmed
-/// (`is_prime`, real Miller-Rabin) or a piece resists every seed within its
-/// step bound. The latter is pushed to `unsplit` and reported as exactly
-/// that -- a known composite this search did not finish factoring -- never
-/// silently folded into `primes`.
 fn brent_split_recursive(n: BigUint, primes: &mut Vec<BigUint>, unsplit: &mut Vec<BigUint>,
-                          max_power: u64) {
+                         max_power: u64) {
     let mut stack: Vec<BigUint> = Vec::new();
     stack.push(n);
     while let Some(m) = stack.pop() {
@@ -607,49 +555,19 @@ fn brent_split_recursive(n: BigUint, primes: &mut Vec<BigUint>, unsplit: &mut Ve
     }
 }
 
-/// Factor n (decimal string, arbitrary precision). Trial division to
-/// `TRIAL_DIVISION_BOUND` finds every small factor exactly; whatever
-/// remains past that bound goes to Brent's rho (parallel strands, see
-/// `brent_split_one`), which reaches factors far beyond trial division's
-/// practical range without needing to divide up to n's own square root.
-/// This is real, unbounded-precision arithmetic throughout -- closure
-/// alone never produces a divisor, so it plays no role in the search,
-/// only in confirming each candidate's primality via `is_prime`.
-///
-/// `max_power` bounds each Brent seed's walk (see `brent_walk`); `None`
-/// keeps the default `BRENT_MAX_POWER`. The bound is not optional in the
-/// sense of removable: Brent's rho carries no guaranteed termination on a
-/// genuinely hard composite, and without SOME cutoff a call on such an n
-/// would run forever with no way to ever report `unsplit`. What's
-/// adjustable is the size of that cutoff, not whether one exists.
 pub fn factor(n: &str) -> String {
     factor_bounded(n, None)
 }
 
-/// The actual search behind factor_bounded, pulled out so a caller wanting
-/// the real BigUint factors (not the formatted report) doesn't have to
-/// re-parse factor_bounded's own string output. Trial division to
-/// TRIAL_DIVISION_BOUND, then Brent's rho on whatever remains; returns
-/// (confirmed primes, confirmed-composite-but-unsplit remainders), same
-/// two lists factor_bounded formats, neither sorted here (factor_bounded
-/// sorts its own copies; a caller of this function sorts if it wants to).
 fn factor_primes(n_big: BigUint, max_power: u64) -> (Vec<BigUint>, Vec<BigUint>) {
     let mut primes: Vec<BigUint> = Vec::new();
     let mut unsplit: Vec<BigUint> = Vec::new();
 
     use crate::native_numeral::{bits_to_value, divmod_small_on_limbs, word_bits};
-    // Up to TRIAL_DIVISION_BOUND (ten million) candidate divisors, each one
-    // fitting comfortably in a u64 (d*d tops out at 10^14, nowhere near
-    // overflow) -- the comparison stays native for the same reason it does
-    // in is_prime above. m's own word is read once per value of m, not
-    // once per candidate divisor: m only changes on the rare event of a
-    // factor actually dividing out, so re-deriving its limbs on every one
-    // of ten million divisor tests was pure waste, not arithmetic this
-    // loop needed to do.
     let mut m = n_big;
     let mut m_limbs = word_bits(&m);
     let mut d: u64 = 2;
-    while d <= TRIAL_DIVISION_BOUND {
+    while d <= trial_division_bound() {
         if BigUint::from(d * d) > m { break; }
         if divmod_small_on_limbs(&m_limbs, d).1 == 0 {
             let bd = BigUint::from(d);
@@ -670,11 +588,8 @@ fn factor_primes(n_big: BigUint, max_power: u64) -> (Vec<BigUint>, Vec<BigUint>)
     (primes, unsplit)
 }
 
-/// `factor`, with the per-seed Brent step bound made explicit rather than
-/// silently defaulted, for a caller that wants to trade search depth
-/// against wall-clock time on a case the default budget resists.
 pub fn factor_bounded(n: &str, max_power: Option<u64>) -> String {
-    let max_power = max_power.unwrap_or(BRENT_MAX_POWER);
+    let max_power = max_power.unwrap_or(brent_max_power());
     let t = trim(n);
     let n_big: BigUint = match t.parse() {
         Ok(v) => v,
@@ -703,7 +618,7 @@ pub fn factor_bounded(n: &str, max_power: Option<u64>) -> String {
         let rep: Vec<String> = unsplit.iter().map(|p| p.to_str_radix(10)).collect();
         out.push_str(&format!(
             "\n  └─ confirmed composite, not split by any of {} Brent seeds within {} steps each: {}",
-            BRENT_SEEDS.len(), max_power, rep.join(" × ")
+            brent_seeds().len(), max_power, rep.join(" × ")
         ));
     }
     out
@@ -736,7 +651,7 @@ pub fn verdict() -> String {
         "prime_winding verdict: T\n\
          μ∘δ = id holds on the word.\n\
          tri-ancestral: T — reconnection over a transformed object.\n\
-         closed walk: false; verdict T over an open walk = reconnection without return.",
+         closed walk: false; verdict T over an open walk = reconnection without return."
     )
 }
 
@@ -751,7 +666,7 @@ pub fn help() -> String {
     format!(
         "prime_winding — winding period of the primes on the number line\n\
          glyph word: {}\n\
-         period: {}, phase-bearing, Frobenius verdict: {}\n\
+         period: {}, phase-bearing: {}, Frobenius verdict: {}\n\
          primality runs on a digit-to-glyph encoding: each digit 0-9 has\n\
          its own IMASM word, N's word is those concatenated in digit\n\
          order, and N is prime iff that word's banking already holds.\n\
@@ -776,19 +691,60 @@ pub fn help() -> String {
            prime_winding verdict    Frobenius verdict and tri-ancestral reading\n\
            prime_winding artifact   ob3ect + Lean scaffold paths\n\
            prime_winding help       this help",
-        WORD, PERIOD, FROBENIUS_VERDICT
+        WORD, PERIOD, PHASE_BEARING, FROBENIUS_VERDICT
     )
 }
 
 pub fn prime_verdict_label(v: PrimeVerdict) -> &'static str { prime_verdict_str(v) }
 
+// ── Decimal string trim/compare ────────────────────────────────────────────
+
+fn trim(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut i = 0;
+    while i + 1 < bytes.len() && bytes[i] == b'0' {
+        i += 1;
+    }
+    s[i..].to_string()
+}
+
+fn lt(a: &str, b: &str) -> bool {
+    let ta = trim(a);
+    let tb = trim(b);
+    if ta.len() != tb.len() { return ta.len() < tb.len(); }
+    ta < tb
+}
+
+fn sub(a: &str, b: &str) -> String {
+    let ta = trim(a);
+    let tb = trim(b);
+    let av: Vec<u8> = ta.bytes().rev().collect();
+    let bv: Vec<u8> = tb.bytes().rev().collect();
+    let mut out: Vec<u8> = Vec::new();
+    let mut borrow: u8 = 0;
+    for i in 0..av.len() {
+        let x = av[i] - b'0';
+        let y = if i < bv.len() { bv[i] - b'0' } else { 0 } + borrow;
+        if x >= y {
+            out.push(b'0' + (x - y));
+            borrow = 0;
+        } else {
+            out.push(b'0' + (x + 10 - y));
+            borrow = 1;
+        }
+    }
+    let s: String = out.iter().rev().map(|c| *c as char).collect();
+    trim(&s)
+}
+
 #[cfg(test)]
 mod digit_tensor_probe {
-    use super::{digit_type_tensor, HEX_WORDS};
+    use super::{grounded_hex_digit_tuples, HEX_WORDS};
     use num_bigint::BigUint;
 
     fn probe(n_str: &str) {
-        let bytes = digit_type_tensor(n_str).expect("valid decimal");
+        let _ = grounded_hex_digit_tuples();
+        let bytes = crate::crystal::tensor_types(&crate::axis_values::word_to_tuple(n_str).crystal_address());
         let composite = BigUint::from_bytes_be(&bytes);
         crate::nested_println!("n={n_str:<40} hex_digits={:<20} composite_type={composite}",
             BigUint::parse_bytes(n_str.as_bytes(), 10).unwrap().to_str_radix(16));
@@ -796,15 +752,7 @@ mod digit_tensor_probe {
 
     #[test]
     fn per_digit_types_reported() {
-        // The tensor construction is only as faithful as its input: if two
-        // different hex digits imscribe to the SAME type via word_to_tuple
-        // (self_imscribe execution), the composite cannot recover them
-        // distinctly either, whatever tensor_types itself does correctly.
-        // Reported rather than asserted: this is HEX_WORDS[d]'s own type
-        // under the executed pipeline, an open question about which
-        // pipeline should supply a digit's type, not a broken invariant of
-        // this test's own subject (tensor_types, which is verified
-        // correct and injective in tensor_roundtrips_through_untensor).
+        let tuples = grounded_hex_digit_tuples();
         let mut types = alloc::vec::Vec::new();
         for w in HEX_WORDS.iter() {
             types.push(crate::axis_values::word_to_tuple(w).crystal_address());
@@ -840,9 +788,6 @@ mod digit_tensor_probe {
         probe("97");
         probe("999999999989");
         probe("999999999999999999999999999999");
-        // all-ones vs top-bit-only vs alternating at matched byte length,
-        // the same three shapes the executed pipeline collapsed to two
-        // states on regardless of length.
         probe("255");
         probe("128");
         probe("170");

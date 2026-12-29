@@ -1,0 +1,66 @@
+    for attempt in 0..4 {
+        let scale = cfg.crowley_mult * 1.5_f64.powi(attempt);
+        let q_i64 = cfg.q.to_i64().unwrap_or(i64::MAX);
+        let beta_crowley: Vec<i64> = beta_nom.iter().map(|&bn| {
+            let bc = (scale * bn as f64).round() as i64;
+            bc.max(bn + 1).min(q_i64 / 2 - 1)
+        }).collect();
+        let beta_ext: Vec<i64> = beta_crowley.iter().map(|&bc| {
+            let be = (cfg.tier2_ext_mult * bc as f64).ceil() as i64;
+            be.max(bc + 1).min(q_i64 / 2 - 1)
+        }).collect();
+
+        let (zfc_cnt, survivors) = sweep_sixteen3_hybrid(
+            &tables, &arm_sizes, &b_proj, &beta_nom, &beta_crowley, &cfg.q,
+            max_chits, cfg, Some(&beta_ext), cfg.tier2_max_rows,
+        );
+
+        let survivors_len = survivors.len();
+        eprintln!("DEBUG: attempt {}: zfc_cnt={} survivors={}", attempt, zfc_cnt, survivors_len);
+        for (g_idx, st_mask, chits, t2_hits) in &survivors {
+            let s_enum = decode_enum_index(*g_idx, &arm_lens, &arm_sizes, cfg.secret_bound);
+            eprintln!("DEBUG: survivor g_idx={} s_enum[:5]={:?}", g_idx, &s_enum[..5.min(s_enum.len())]);
+            let A2_s = mat_vec_mul(&A2, &s_enum);
+            let b_rem: Vec<BigInt> = b.iter().zip(A2_s.iter())
+                .map(|(bi, a2si)| cmod(&(bi - a2si), &cfg.q)).collect();
+
+            let v_babai = babai_nearest_plane(&B_primal, &b_rem, &Some(gs_primal.clone()));
+            eprintln!("DEBUG: v_babai[:5]={:?}", &v_babai[..5.min(v_babai.len())]);
+            let mut s_red = vec![BigInt::zero(); d1];
+            for i in 0..d1 {
+                let mut sum = BigInt::zero();
+                for j in 0..d1 {
+                    sum += &Binv[i][j] * &cmod(&v_babai[piv_rows[j]], &cfg.q);
+                }
+                s_red[i] = cmod(&sum, &cfg.q);
+            }
+            eprintln!("DEBUG: s_red={:?}", s_red);
+            eprintln!("DEBUG: secret_bound={}, s_red.abs()={:?}", cfg.secret_bound, s_red.iter().map(|x| if x < &BigInt::negative() { -x } else { x.clone() }).collect::<Vec<_>>());
+
+            let babai_ok = s_red.iter().all(|x| {
+                let abs_x = if x < &BigInt::zero() { -x } else { x.clone() };
+                abs_x <= BigInt::from(cfg.secret_bound)
+            });
+            if babai_ok {
+                let mut s_full = vec![BigInt::zero(); d];
+                for i in 0..d1 { s_full[i] = s_red[i].clone(); }
+                for i in 0..d2 { s_full[d1 + i] = s_enum[i].clone(); }
+                let A_s = mat_vec_mul(A, &s_full);
+                let e_full: Vec<BigInt> = b.iter().zip(A_s.iter())
+                    .map(|(bi, aisi)| cmod(&(bi - aisi), &cfg.q)).collect();
+                if e_full.iter().all(|x| {
+                    let abs_x = if x < &BigInt::zero() { -x } else { x.clone() };
+                    abs_x <= BigInt::from(cfg.error_bound)
+                }) {
+                    solutions.push(HybridSolution {
+                        s: s_full, e: e_full, d_red: d1, d_enum: d2,
+                        state_mask: *st_mask, crowley_hits: *chits, tier2_hits: *t2_hits,
+                        zfc_survivors: zfc_cnt, sixteen3_survivors: survivors_len,
+                        elapsed_sec: start_time.elapsed().as_secs_f64(),
+                    });
+                    return solutions;
+                }
+            }
+        }
+        if !solutions.is_empty() { break; }
+    }

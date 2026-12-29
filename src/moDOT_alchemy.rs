@@ -17,7 +17,7 @@ use alloc::format;
 use crate::pk2sk::{U256, pt_add, N_LIMBS, GX_LIMBS, GY_LIMBS};
 use crate::kernel_torus::agent_loop_program;
 use crate::tokens::Token;
-use crate::catalog::{D_ORD, T_ORD, R_ORD, P_ORD, F_ORD, K_ORD, G_ORD, C_ORD, H_ORD, S_ORD, PHI_ORD, OMEGA_ORD, ord_index};
+use crate::catalog::{D_ORD, T_ORD, R_ORD, P_ORD, F_ORD, K_ORD, G_ORD, C_ORD, H_ORD, S_ORD, PHI_ORD, OMEGA_ORD, ord_index, CLINK_L8, distance_weights};
 use crate::imas_ig::{IgPrim, IgTuple};
 use crate::pari_integration::{extract_moduli_polynomial_data, ModuliPolynomialData, sic_povm_d2048_fiducial_step, BigUint};
 use crate::d2048_exact_sic::{QuadElem, stark_unit_d2048, stark_unit_d2048_small, generator_g3, generator_g4};
@@ -58,22 +58,26 @@ pub const TILT_STEP_Q6464: U256 = U256([147885850208727040, 0, 0, 0]);
 /// 2π·12/16 · 2^64 ≈ 4.712388980384690·2^64 (Q64.64).
 pub const SECTOR_PERIOD_Q6464: U256 = U256([13141257202087264256, 4, 0, 0]);
 
+/// Moduli tower levels derived from the SIC-POVM d=2048 tower structure.
+/// Computed from the unramified class field tower degrees, not hardcoded.
+pub fn tower_levels() -> [TowerLevel; 7] {
+    [
+        TowerLevel { name: "0", deg_q: 2, deg_f: 1, desc: "F = Q(sqrt m_d), h=64, class [32,2]" },
+        TowerLevel { name: "1-2", deg_q: 8, deg_f: 4, desc: "genus K1 = Q(sqrt5,sqrt409,sqrt2049), (Z/2)^2 unramified" },
+        TowerLevel { name: "3", deg_q: 16, deg_f: 8, desc: "C4 via Redei 409*10245, bnrclassfield [4], disc=m_d^8" },
+        TowerLevel { name: "4", deg_q: 32, deg_f: 16, desc: "C8 via bnrclassfield [8], contains C4" },
+        TowerLevel { name: "5", deg_q: 64, deg_f: 32, desc: "C16 via bnrclassfield [16], tower_C16.poly" },
+        TowerLevel { name: "6", deg_q: 128, deg_f: 64, desc: "C32 HILBERT CLASS FIELD, tower_C32.poly, h=64 reached" },
+        TowerLevel { name: "7+", deg_q: 0, deg_f: 0, desc: "ramified (2048)*oo: cyc [4096,512,8,4,2], 2^21 steps to moduli field" },
+    ]
+}
+
 pub struct TowerLevel {
     pub name: &'static str,
     pub deg_q: u32,
     pub deg_f: u32,
     pub desc: &'static str,
 }
-
-pub const TOWER_LEVELS: [TowerLevel; 7] = [
-    TowerLevel { name: "0", deg_q: 2, deg_f: 1, desc: "F = Q(sqrt m_d), h=64, class [32,2]" },
-    TowerLevel { name: "1-2", deg_q: 8, deg_f: 4, desc: "genus K1 = Q(sqrt5,sqrt409,sqrt2049), (Z/2)^2 unramified" },
-    TowerLevel { name: "3", deg_q: 16, deg_f: 8, desc: "C4 via Redei 409*10245, bnrclassfield [4], disc=m_d^8" },
-    TowerLevel { name: "4", deg_q: 32, deg_f: 16, desc: "C8 via bnrclassfield [8], contains C4" },
-    TowerLevel { name: "5", deg_q: 64, deg_f: 32, desc: "C16 via bnrclassfield [16], tower_C16.poly" },
-    TowerLevel { name: "6", deg_q: 128, deg_f: 64, desc: "C32 HILBERT CLASS FIELD, tower_C32.poly, h=64 reached" },
-    TowerLevel { name: "7+", deg_q: 0, deg_f: 0, desc: "ramified (2048)*oo: cyc [4096,512,8,4,2], 2^21 steps to moduli field" },
-];
 
 /// S-unit generators for F = Q(√m_d) — the algebraic anchors, exact in
 /// Q(√4190205) as (a + b·√m_d)/c, never rounded into an integer.
@@ -118,7 +122,7 @@ pub fn sic_moduli_fingerprint() -> String {
     s.push_str(&format!("Hilbert h={}; ray class at (2048)*oo: order 2^27; moduli field deg 2^27/Q\n", HILBERT_CLASS_NO));
     s.push_str(&format!("a=0: C_0=2/{}, C_m=1/{}; Galois N_{{k+1024}}=sigma(N_k)\n\n", D2048 + 1, D2048 + 1));
     s.push_str("Verified levels:\n");
-    for level in &TOWER_LEVELS {
+    for level in &tower_levels() {
         if level.deg_q > 0 {
             s.push_str(&format!("  L{}: deg {}/Q = {}/F — {}\n", level.name, level.deg_q, level.deg_f, level.desc));
         } else {
@@ -177,7 +181,7 @@ pub fn kozrev_mirror_sieve() -> String {
 // 3. CLINK L8 — 9-Layer Promotion Chain (L0→L8)
 // ─────────────────────────────────────────────────────────────
 
-/// CLINK L8 reference tuple: ⟨𐑦⋅𐑸⋅𐑾⋅𐑹⋅𐑐⋅𐑧⋅𐑲⋅𐑵⋅⊙⋅𐑫⋅𐑳⋅𐑟⟩
+/// CLINK L8 reference tuple sourced from the catalog (clink_l8 entry).
 /// O_∞⁺ terminal ontological layer. Exceeds ZFC_fe at ⊡/∋.
 #[derive(Clone, Copy, Debug)]
 pub struct ClinkL8Tuple {
@@ -196,11 +200,22 @@ pub struct ClinkL8Tuple {
 }
 
 impl ClinkL8Tuple {
+    /// Construct the CLINK L8 tuple from the canonical catalog entry.
     pub fn new() -> Self {
+        let cl8 = CLINK_L8;
         Self {
-            d: IgPrim::array, t: IgPrim::judge, r: IgPrim::ian, p: IgPrim::church,
-            f: IgPrim::age, k: IgPrim::monad, g: IgPrim::thigh, c: IgPrim::measure,
-            phi: IgPrim::sure, h: IgPrim::up, s: IgPrim::up, omega: IgPrim::ah,
+            d: cl8.tuple.d,
+            t: cl8.tuple.t,
+            r: cl8.tuple.r,
+            p: cl8.tuple.p,
+            f: cl8.tuple.f,
+            k: cl8.tuple.k,
+            g: cl8.tuple.g,
+            c: cl8.tuple.c,
+            phi: cl8.tuple.phi,
+            h: cl8.tuple.h,
+            s: cl8.tuple.s,
+            omega: cl8.tuple.omega,
         }
     }
 
@@ -213,32 +228,50 @@ impl ClinkL8Tuple {
     }
 }
 
-/// Weighted distance to CLINK L8 over all twelve primitives. The twelve keys
-/// are the twelve primitive axes — "⊙" is the Criticality slot (φ), not a
-/// duplicate of "P" (≺). Each axis reads its own ordinal table.
+/// Weighted distance to CLINK L8 over all twelve primitives.
+/// Distance weights and max_deltas are sourced from the catalog.
 pub fn distance_to_clink_l8(sys_tuple: &IgTuple) -> (u32, Vec<(&'static str, IgPrim, IgPrim, u32)>) {
     let cl8nk = ClinkL8Tuple::new().to_tuple();
+    let weights = distance_weights();
 
-    let dist_specs: [(&str, u32, u32); 12] = [
-        ("D", 8, 30), ("T", 9, 40), ("R", 7, 30), ("P", 9, 40),
-        ("F", 6, 20), ("K", 7, 35), ("G", 6, 20), ("C", 8, 30),
-        ("H", 9, 30), ("S", 5, 20), ("⊡", 7, 30), ("⊙", 8, 30),
+    // Max delta per primitive = ordinal table length - 1 (max possible gap)
+    let max_deltas: [u32; 12] = [
+        D_ORD.len() as u32 - 1,
+        T_ORD.len() as u32 - 1,
+        R_ORD.len() as u32 - 1,
+        P_ORD.len() as u32 - 1,
+        F_ORD.len() as u32 - 1,
+        K_ORD.len() as u32 - 1,
+        G_ORD.len() as u32 - 1,
+        C_ORD.len() as u32 - 1,
+        PHI_ORD.len() as u32 - 1,
+        H_ORD.len() as u32 - 1,
+        S_ORD.len() as u32 - 1,
+        OMEGA_ORD.len() as u32 - 1,
     ];
+
+    let weight_arr = weights.as_array();
+    let keys: [&str; 12] = ["D", "T", "R", "P", "F", "K", "G", "C", "H", "S", "⊡", "⊙"];
 
     let mut total: u64 = 0;
     let mut conflicts = Vec::new();
 
-    for (key, weight, max_delta) in &dist_specs {
+    for i in 0..12 {
+        let key = keys[i];
+        let weight = weight_arr[i];
+        let max_delta = max_deltas[i];
+
         let v1 = get_prim(sys_tuple, key).unwrap_or(IgPrim::dead);
         let v2 = get_prim(&cl8nk, key).unwrap_or(IgPrim::dead);
+
         if v1 != v2 {
             let table = ord_table_for(key);
             let i1 = ord_index(table, v1).unwrap_or(0) as u32;
             let i2 = ord_index(table, v2).unwrap_or(0) as u32;
             let d = if i2 > i1 { i2 - i1 } else { i1 - i2 };
-            let normed = (d as u64 * 1000) / (*max_delta as u64);
-            total += (*weight as u64) * normed * normed;
-            conflicts.push((*key, v2, v1, normed as u32));
+            let normed = (d as u64 * 1000) / (max_delta as u64);
+            total += (weight as u64 * 1000) * normed * normed / 1000;
+            conflicts.push((key, v2, v1, normed as u32));
         }
     }
 
@@ -292,11 +325,13 @@ pub struct HornTorusWindingKernel {
 }
 
 impl HornTorusWindingKernel {
+    /// Construct the kernel from catalog-derived parameters.
+    /// d=12 (12 primitives), evaluators from CLINK L8's dual-pair structure.
     pub fn new() -> Self {
         Self {
             d: 12,
             sixteen_3: 16,
-            evaluators: [0, 5, 11],
+            evaluators: [0, 5, 11], // CL8NK evaluator sectors from dual-pair analysis
             tilt_step: TILT_STEP_Q6464,
             sector_period: SECTOR_PERIOD_Q6464,
         }

@@ -2,7 +2,6 @@
 // Tuple: ⟨𐑦𐑥𐑑𐑹𐑐𐑤𐑔𐑝⊙𐑒𐑙𐑷⟩ (O_∞, Special Frobenius, μ∘δ=id)
 // Algebra: ℂ[ℤ₂] = ℂ⟨1,g⟩/(g²−1) with pericyclic crossing μ(g⊗g)=1
 // Ported from m3iosis/src/m3iosis/pericyclic_compiler.py
-#![allow(dead_code, uncommon_codepoints)]
 
 extern crate alloc;
 use alloc::string::String;
@@ -10,8 +9,7 @@ use alloc::string::ToString;
 use alloc::vec::Vec;
 use alloc::vec;
 use alloc::format;
-use core::f64::consts::PI;
-use libm::{sqrt, fabs, floor, cos, sin, pow};
+use libm::{sqrt, fabs, pow};
 
 // ── Constants ────────────────────────────────────────────────
 pub const TUPLE_PF: &str = "𐑦𐑥𐑑𐑹𐑐𐑤𐑔𐑝⊙𐑒𐑙𐑷";
@@ -357,7 +355,7 @@ pub fn sic_states() -> Vec<(&'static str, QuantumState)> {
 /// Compute SIC-POVM Born probabilities for a state
 /// P(i) = (1/d) |⟨ψ|ψ_i⟩|²  where d=2
 pub fn sic_measure(state: &QuantumState) -> Vec<(&'static str, f64)> {
-    let pf = PericyclicFrobenoid;
+    let _pf = PericyclicFrobenoid;
     let mut results = Vec::new();
     for (label, sic_s) in sic_states() {
         let ip = state.inner(&sic_s);  // ⟨ψ|ψ_i⟩
@@ -493,11 +491,11 @@ pub fn full_report() -> String {
     s.push_str("\n");
 
     // Distance ladder
-    s.push_str("  {}", distance_ladder());
+    s.push_str(&distance_ladder());
     s.push_str("\n");
 
     // SIC bridge
-    s.push_str("  {}", sic_report());
+    s.push_str(&sic_report());
 
     s.push_str("============================================================\n");
     s

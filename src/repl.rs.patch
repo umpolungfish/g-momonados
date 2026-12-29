@@ -1,0 +1,16 @@
+--- a/src/repl.rs
++++ b/src/repl.rs
+@@ -2509,8 +2509,7 @@
+                 let tail: Vec<String> = parts
+                     .flat_map(|s| s.split_whitespace().map(str::to_owned))
+                     .collect();
+-                // Prepend the binary name so arg parsing matches the CLI
+-                let mut args = vec!["python3".to_string(), "/home/mrnob0dy666/imsgct/G-mOMonadOS/lwe_hybrid/lwe_hybrid_solver.py".to_string()];
+-                args.extend(tail);
+-                if let Err(e) = std::process::Command::new("python3").args(args).output() {
+-                    sprintln!("lwe_hybrid: {e}");
++                match crate::lwe_hybrid_solver::run_from_args(&tail) {
++                    Ok(()) => {}
++                    Err(e) => sprintln!("lwe_hybrid: {e}"),
+                 }
+             }

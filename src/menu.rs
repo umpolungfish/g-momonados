@@ -88,7 +88,7 @@ pub static TOOLS_MENU: &[MenuItem] = &[
     #[cfg(feature = "hosted")]
     MenuItem { name: "lwe_dual_navigate", cmd: "lwe_dual_navigate", desc: "Module-LWE worked example over Z_3329[X]/(X^4+1): exhaustive SIXTEEN_3 meet_t sweep of all 531441 ternary secrets on GPU, unique Crowley survivor at CrystalAddr 8964502, checked against the CPU imasm16_3 meet_t fold and exhaustive CPU sweep", example: "lwe_dual_navigate", submenu: None },
     #[cfg(feature = "hosted")]
-    MenuItem { name: "lwe_hybrid", cmd: "lwe_hybrid", desc: "Production hybrid LWE solver in lwe_hybrid/: full-pivot dual q-ary basis, BKZ/LLL reduction, chunked multi-arm CUDA SIXTEEN_3 sweep over liblwe_hybrid.so, primal Babai FFUSE with exact completion fallback, Lean witness export; arguments forward to lwe_hybrid_solver.py (run from G-mOMonadOS root)", example: "lwe_hybrid --d 24 --m 32 --bkz 12 --seed 2026", submenu: None },
+    MenuItem { name: "lwe_hybrid", cmd: "lwe_hybrid", desc: "Production hybrid LWE solver in lwe_hybrid/: full-pivot dual q-ary basis, BKZ/LLL reduction, chunked multi-arm CUDA SIXTEEN_3 sweep over liblwe_hybrid.so, primal Babai FFUSE with exact completion fallback, Lean witness export; native Rust solver via lwe_hybrid_solver::run_from_args (no Python)", example: "lwe_hybrid --d 24 --m 32 --bkz 12 --seed 2026", submenu: None },
     #[cfg(all(feature = "hosted", feature = "lwe-native"))]
     MenuItem { name: "lwe_native_bkz", cmd: "lwe_native_bkz", desc: "Native C++ LLL/BKZ in lwe_hybrid/liblwe_hybrid.so called from Rust via FFI (feature lwe-native): deterministic 16x16 basis reduced in-process, min row norm before/after", example: "lwe_native_bkz", submenu: None },
     #[cfg(feature = "hosted")]
@@ -243,6 +243,7 @@ pub static QUANTUM_MENU: &[MenuItem] = &[
     MenuItem { name: "secp256k1_unwinder", cmd: "secp256k1_unwinder", desc: "19-glyph morphism sequence for secp256k1 scalar recovery: word | steps | mapping | walk [k] | verdict [k] | tuple | constants", example: "secp256k1_unwinder walk 0", submenu: None },
     MenuItem { name: "baryon_asymmetry", cmd: "baryon_asymmetry", desc: "baryon asymmetry as a banked survival: the word run through the live weight + banked instruments (report | word | mapping | reading)", example: "baryon_asymmetry report", submenu: None },
     MenuItem { name: "theta-link", cmd: "theta-link", desc: "IUTT housed in the paraconsistent ambient: the Θ-link closes yet holds register A (four-valued B, the Inclosure), unreachable by the Boolean adjoints (alias iutt)", example: "theta-link", submenu: None },
+    MenuItem { name: "pqc",        cmd: "pqc",        desc: "Pericyclic Quantum Compiler / Pericyclic Frobenoid CLI: evolve | tqft | protocol | sic | distance | tuple | verify", example: "pqc evolve 1.0 0.0", submenu: None },
     MenuItem { name: "winding",    cmd: "winding",    desc: "Period as a torus winding: order | factor | closure | factorgen (alias wperiod)", example: "winding order 2 101", submenu: None },
     MenuItem { name: "iuft",       cmd: "iuft",       desc: "IUFT QC gates — the 12->3 Euler-angle SU(2) encoding of an IG tuple", example: "iuft list", submenu: None },
     MenuItem { name: "teich",      cmd: "teich",      desc: "IUFT <-> IUTT bridge: Teichmuller deformation paths as gate trajectories", example: "teich canonical", submenu: None },

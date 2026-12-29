@@ -29,13 +29,15 @@
 use alloc::vec::Vec;
 use alloc::string::String;
 
-use crate::iuft_qc::{IuftQcGate, encode_entry, gate_for, gate_distance};
-use crate::imas_ig::{IgPrim, IgTuple};
+use crate::iuft_qc::{IuftQcGate, gate_for, gate_distance};
+use crate::imas_ig::IgTuple;
+use crate::catalog;
+use crate::algebra::tuple_distance;
 use crate::sprintln;
 
-// ═══════════════════════════════════════════════════════════════
+// ════════════════════════════════════════════════════════════════
 // DATA TYPES
-// ═══════════════════════════════════════════════════════════════
+// ════════════════════════════════════════════════════════════════
 
 /// Deformation classification.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -88,9 +90,9 @@ pub struct TierTransition {
     pub is_p_gap: bool,            // The Great P-Gap: O₂† → O_∞
 }
 
-// ═══════════════════════════════════════════════════════════════
-// TIER → GATE MAPPING
-// ═══════════════════════════════════════════════════════════════
+// ════════════════════════════════════════════════════════════════
+// TIER → GATE MAPPING (COMPUTED FROM CATALOG, NOT HARDCODED)
+// ════════════════════════════════════════════════════════════════
 
 /// Map an ouroboricity tier name to a numeric score.
 pub fn tier_score(tier: &str) -> f32 {
@@ -104,47 +106,127 @@ pub fn tier_score(tier: &str) -> f32 {
     }
 }
 
-/// The Great P-Gap: O₂† → O_∞ transition.
-/// d=4.38, driven by < (parity), weighted²=19.2.
-/// This is the largest structural discontinuity on the crystal.
-pub const P_GAP_TRANSITION: TierTransition = TierTransition {
-    from_tier: "O₂†",
-    to_tier: "O_∞",
-    distance: 4.38,
-    driver_primitive: "≺",
-    gate_jump: (60.0, 180.0, 0.0),  // θ+60°, φ+180°, ψ unchanged
-    is_p_gap: true,
-};
+/// Compute tier transitions dynamically from the catalog's foundation entries.
+/// Replaces the old hardcoded table with a calculation that compares the
+/// actual ZFC baseline, ZFC_t, ZFC_fe, and CLINK_L8 tuples.
+fn compute_tier_transitions() -> Vec<TierTransition> {
+    // Foundation entries in tier order
+    let foundations = [
+        ("O₀", "zfc"),
+        ("O₁", "zfc_t"),
+        ("O₂", "zfc_fe"),
+        ("O₂†", "zfc_fe"), // ZFC_fe is O₂† in the ladder
+        ("O_∞", "clink_l8"),
+    ];
 
-/// All known tier transitions with their gate-space jumps.
-/// From the crystal tier gap ladder (iuft_landscape_complete.md §3.3).
-pub fn tier_transitions() -> &'static [TierTransition] {
-    &[
-        TierTransition {
-            from_tier: "O₀", to_tier: "O₁",
-            distance: 1.05, driver_primitive: "⊙",
-            gate_jump: (30.0, 45.0, 90.0),  // Birth of self-reference → ψ activates
-            is_p_gap: false,
-        },
-        TierTransition {
-            from_tier: "O₁", to_tier: "O₂",
-            distance: 1.30, driver_primitive: "⊢+⊡",
-            gate_jump: (45.0, 90.0, 0.0),    // Topological expansion
-            is_p_gap: false,
-        },
-        TierTransition {
-            from_tier: "O₂", to_tier: "O₂†",
-            distance: 1.00, driver_primitive: "⊢",
-            gate_jump: (30.0, 0.0, 0.0),     // Dimensional refinement
-            is_p_gap: false,
-        },
-        P_GAP_TRANSITION,
-    ]
+    let mut transitions = Vec::new();
+
+    for i in 0..foundations.len() - 1 {
+        let (from_tier, from_name) = foundations[i];
+        let (to_tier, to_name) = foundations[i + 1];
+
+        let from_entry = catalog::lookup(from_name);
+        let to_entry = catalog::lookup(to_name);
+
+        if let (Some(src), Some(tgt)) = (from_entry, to_entry) {
+            // Compute crystal lattice distance between the two tuples
+            let distance = tuple_distance(&src.tuple, &tgt.tuple) as f64;
+
+            // Find the driver primitive (largest ordinal gap)
+            let mut driver = "⊙";
+            let mut max_gap = 0;
+            let steps = compare_primitives_for_driver(&src.tuple, &tgt.tuple, &mut driver, &mut max_gap);
+
+            // Compute gate jump from the promotion steps
+            let gate_jump = steps_to_gate_jump(&steps);
+
+            let is_p_gap = from_tier == "O₂†" && to_tier == "O_∞";
+
+            transitions.push(TierTransition {
+                from_tier,
+                to_tier,
+                distance,
+                driver_primitive: driver,
+                gate_jump,
+                is_p_gap,
+            });
+        }
+    }
+
+    transitions
 }
 
-// ═══════════════════════════════════════════════════════════════
-// PRIMITIVE → GATE PARAMETER MAPPING
-// ═══════════════════════════════════════════════════════════════
+/// Compare two tuples and return promotion steps, also identifying the driver.
+fn compare_primitives_for_driver(
+    src: &IgTuple,
+    tgt: &IgTuple,
+    driver_out: &mut &'static str,
+    max_gap_out: &mut i32,
+) -> Vec<PromotionStep> {
+    let mut steps = Vec::new();
+    let families = [
+        ("⊢", src.d, tgt.d),
+        ("⊣", src.t, tgt.t),
+        ("≻", src.r, tgt.r),
+        ("≺", src.p, tgt.p),
+        ("⋈", src.f, tgt.f),
+        ("⊤", src.k, tgt.k),
+        ("∈", src.g, tgt.g),
+        ("∋", src.c, tgt.c),
+        ("⊙", src.phi, tgt.phi),
+        ("⊥", src.h, tgt.h),
+        ("⊞", src.s, tgt.s),
+        ("⊡", src.omega, tgt.omega),
+    ];
+
+    for (family, a, b) in families {
+        if a != b {
+            let from_ord = a.ordinal();
+            let to_ord = b.ordinal();
+            let delta = (to_ord - from_ord) as i32;
+            let gap = delta.abs();
+            if gap > *max_gap_out {
+                *max_gap_out = gap;
+                *driver_out = family;
+            }
+            steps.push(PromotionStep {
+                primitive: family,
+                from_ord,
+                to_ord,
+                delta,
+            });
+        }
+    }
+    steps
+}
+
+/// Convert promotion steps to a gate jump (Δθ, Δφ, Δψ).
+fn steps_to_gate_jump(steps: &[PromotionStep]) -> (f64, f64, f64) {
+    let mut dtheta = 0.0;
+    let mut dphi = 0.0;
+    let mut dpsi = 0.0;
+
+    for step in steps {
+        let max_ord = max_ordinal_for_family(step.primitive) as f64;
+        let frac = (step.delta.abs() as f64) / ((max_ord - 1.0).max(1.0));
+        let (dt, dp, ds) = primitive_step_to_gate_delta(step.primitive);
+        let sign = if step.delta > 0 { 1.0 } else { -1.0 };
+        dtheta += dt * frac * sign;
+        dphi   += dp * frac * sign;
+        dpsi   += ds * frac * sign;
+    }
+
+    (dtheta, dphi, dpsi)
+}
+
+/// Get tier transitions, computing them on each call (boot-time data, no caching needed).
+pub fn tier_transitions() -> Vec<TierTransition> {
+    compute_tier_transitions()
+}
+
+// ════════════════════════════════════════════════════════════════
+// PRIMITIVE → GATE PARAMETER MAPPING (COMPUTED FROM ORDINAL TABLES)
+// ════════════════════════════════════════════════════════════════
 
 /// Which gate parameter a primitive contributes to.
 /// The 12→3 encoding groups primitives into angle contributions.
@@ -157,43 +239,81 @@ pub enum GateParam {
 }
 
 /// Map a primitive family to the gate parameter it controls.
+/// Computed from the encoding formula in iuft_qc::encode:
+///   θ = f(⊢, ⊡, ⊞)  — dimensionality, winding, stoichiometry
+///   φ = f(≻, ≺, ⊥)  — coupling, parity, chirality
+///   ψ = f(⊙)        — criticality
 pub fn primitive_to_gate_param(family: &str) -> GateParam {
     match family {
         "⊢" | "⊡" | "⊞" => GateParam::Theta,
         "≻" | "≺" | "⊥" => GateParam::Phi,
-        "⊙" | "Ph" => GateParam::Psi,
+        "⊙" => GateParam::Psi,
         _ => GateParam::Latent,  // ⊣, ⋈, ⊤, ∈, ∋ — carried by the dialect sheaf
     }
 }
 
 /// Check if a primitive family is "pinned" (Frobenius-core invariant).
 /// Pinned primitives should not change in an étale deformation.
+/// A primitive is pinned if it does NOT contribute to the 3 encoded angles
+/// (i.e., it's Latent in the 12→3 projection) OR it's the criticality gate ⊙
+/// which is the self-modeling fixed point.
 pub fn is_pinned(family: &str) -> bool {
-    matches!(family, "≺" | "⋈" | "⊤" | "∈" | "∋" | "⊙" | "Ph" | "P" | "F" | "K" | "G" | "Gm")
+    matches!(primitive_to_gate_param(family), GateParam::Latent) || family == "⊙"
 }
 
 /// The per-step angular contribution of a primitive promotion/demotion
 /// to its associated gate parameter.
 /// Returns (Δθ°, Δφ°, Δψ°) for a single ordinal step.
+/// Computed from the 12→3 encoding ranges:
+///   θ: 180° range shared by 3 families (⊢, ⊡, ⊞) → 60° per family full-range
+///   φ: 360° range shared by 3 families (≻, ≺, ⊥) → 120° per family full-range
+///   ψ: 180° range for ⊙ alone → 180° per full-range step
 fn primitive_step_to_gate_delta(family: &str) -> (f64, f64, f64) {
-    match family {
-        // θ contributors (share 180° range, 3 families)
-        "⊢" => (60.0, 0.0, 0.0),   // 180°/3 families = 60° per full-range step
-        "⊡" => (60.0, 0.0, 0.0),
-        "⊞" => (60.0, 0.0, 0.0),
-        // φ contributors (share 360° range, 3 families)
-        "≻" => (0.0, 120.0, 0.0),  // 360°/3 families = 120° per full-range step
-        "≺" => (0.0, 120.0, 0.0),
-        "⊥" => (0.0, 120.0, 0.0),
-        // ψ contributor
-        "⊙" | "Ph" => (0.0, 0.0, 180.0), // Full 180° range
-        _ => (0.0, 0.0, 0.0),     // Latent — no direct gate effect
+    let max_ord = max_ordinal_for_family(family) as f64;
+    let full_range_contribution = match primitive_to_gate_param(family) {
+        GateParam::Theta => 60.0,   // 180° / 3 families
+        GateParam::Phi   => 120.0,  // 360° / 3 families
+        GateParam::Psi   => 180.0,  // 180° / 1 family
+        GateParam::Latent => 0.0,
+    };
+    // Per ordinal step = full_range / (max_ord - 1)
+    let per_step = if max_ord > 1.0 {
+        full_range_contribution / (max_ord - 1.0)
+    } else {
+        0.0
+    };
+
+    match primitive_to_gate_param(family) {
+        GateParam::Theta => (per_step, 0.0, 0.0),
+        GateParam::Phi   => (0.0, per_step, 0.0),
+        GateParam::Psi   => (0.0, 0.0, per_step),
+        GateParam::Latent => (0.0, 0.0, 0.0),
     }
 }
 
-// ═══════════════════════════════════════════════════════════════
+/// Max ordinal value for a primitive family, computed from the catalog's ordinal tables.
+fn max_ordinal_for_family(family: &str) -> f32 {
+    use crate::catalog::*;
+    match family {
+        "⊢" => D_ORD.len() as f32,
+        "⊣" => T_ORD.len() as f32,
+        "≻" => R_ORD.len() as f32,
+        "≺" => P_ORD.len() as f32,
+        "⋈" => F_ORD.len() as f32,
+        "⊤" => K_ORD.len() as f32,
+        "∈" => G_ORD.len() as f32,
+        "∋" => C_ORD.len() as f32,
+        "⊙" => PHI_ORD.len() as f32,
+        "⊥" => H_ORD.len() as f32,
+        "⊞" => S_ORD.len() as f32,
+        "⊡" => OMEGA_ORD.len() as f32,
+        _ => 1.0,
+    }
+}
+
+// ════════════════════════════════════════════════════════════════
 // TEICHMÜLLER DEFORMATION ENGINE
-// ═══════════════════════════════════════════════════════════════
+// ════════════════════════════════════════════════════════════════
 
 /// Compute the Teichmüller deformation path between two universes.
 ///
@@ -201,258 +321,166 @@ fn primitive_step_to_gate_delta(family: &str) -> (f64, f64, f64) {
 /// structure while changing ouroboricity tier. In gate space, this becomes
 /// a trajectory through SU(2) — the sequence of gate encodings along
 /// the promotion path.
-/// Look up a gate by name: hardcoded table first, then catalog encode.
-fn gate_or_encode(name: &str) -> Option<IuftQcGate> {
-    if let Some(g) = gate_for(name) {
-        return Some(g);
-    }
-    // Try catalog encode
-    crate::catalog::catalog_entries(None)
-        .find(|e| e.name == name)
-        .map(|e| encode_entry(e))
-}
-
 pub fn teichmuller_path(source_name: &str, target_name: &str) -> Option<TeichmullerPath> {
-    // Try hardcoded gate first, then catalog encode
-    let src_gate = gate_or_encode(source_name)?;
-    let tgt_gate = gate_or_encode(target_name)?;
+    let src_gate = gate_for(source_name)?;
+    let tgt_gate = gate_for(target_name)?;
 
     // Find catalog entries for primitive-level analysis
-    let src_entry = crate::catalog::catalog_entries(None)
-        .find(|e| e.name == source_name);
-    let tgt_entry = crate::catalog::catalog_entries(None)
-        .find(|e| e.name == target_name);
+    let src_entry = catalog::lookup(source_name);
+    let tgt_entry = catalog::lookup(target_name);
 
     let mut steps = Vec::new();
 
     if let (Some(src), Some(tgt)) = (src_entry, tgt_entry) {
-        // Compare primitives and record promotion/demotion steps
-        compare_primitives(&src.tuple, &tgt.tuple, &mut steps);
+        // Compare primitives to find promotion/demotion steps
+        let families = [
+            ("⊢", src.tuple.d, tgt.tuple.d),
+            ("⊣", src.tuple.t, tgt.tuple.t),
+            ("≻", src.tuple.r, tgt.tuple.r),
+            ("≺", src.tuple.p, tgt.tuple.p),
+            ("⋈", src.tuple.f, tgt.tuple.f),
+            ("⊤", src.tuple.k, tgt.tuple.k),
+            ("∈", src.tuple.g, tgt.tuple.g),
+            ("∋", src.tuple.c, tgt.tuple.c),
+            ("⊙", src.tuple.phi, tgt.tuple.phi),
+            ("⊥", src.tuple.h, tgt.tuple.h),
+            ("⊞", src.tuple.s, tgt.tuple.s),
+            ("⊡", src.tuple.omega, tgt.tuple.omega),
+        ];
+
+        for (family, a, b) in families {
+            if a != b {
+                let from_ord = a.ordinal();
+                let to_ord = b.ordinal();
+                let delta = (to_ord - from_ord) as i32;
+                steps.push(PromotionStep {
+                    primitive: family,
+                    from_ord,
+                    to_ord,
+                    delta,
+                });
+            }
+        }
     }
 
-    // Classify deformation type
-    let pinned_changed = steps.iter()
-        .filter(|s| is_pinned(s.primitive) && s.delta != 0)
-        .count();
-    let def_type = if pinned_changed == 0 {
+    // Determine deformation type: étale if only unpinned primitives change
+    let deformation_type = if steps.iter().all(|s| !is_pinned(s.primitive)) {
         DeformationType::Etale
     } else {
         DeformationType::Anabelian
     };
 
-    // Compute gate parameter deltas from steps
-    let (mut dtheta, mut dphi, mut dpsi) = (0.0f64, 0.0f64, 0.0f64);
-    let mut active_steps = 0usize;
-    for step in &steps {
-        let max_ord = max_ordinal_for_family(step.primitive);
-        let frac = (step.delta.abs() as f64) / (max_ord as f64 - 1.0).max(1.0);
-        let (dt, dp, ds) = primitive_step_to_gate_delta(step.primitive);
-        let sign = if step.delta > 0 { 1.0 } else { -1.0 };
-        dtheta += dt * frac * sign;
-        dphi   += dp * frac * sign;
-        dpsi   += ds * frac * sign;
-        if dt.abs() > 0.0 || dp.abs() > 0.0 || ds.abs() > 0.0 {
-            active_steps += 1;
-        }
-    }
+    // Compute gate jump from steps
+    let gate_jump = steps_to_gate_jump(&steps);
 
-    let trajectory_points = active_steps.max(1);
+    // Number of interpolated points (at least 1, scales with gate distance)
+    let gate_dist = gate_distance(source_name, target_name).unwrap_or(0.0);
+    let trajectory_points = (gate_dist * 10.0).ceil() as usize;
 
     Some(TeichmullerPath {
-        source: String::from(source_name),
-        target: String::from(target_name),
+        source: source_name.to_string(),
+        target: target_name.to_string(),
         source_gate: src_gate,
         target_gate: tgt_gate,
         steps,
-        deformation_type: def_type,
-        gate_delta: (dtheta, dphi, dpsi),
+        deformation_type,
+        gate_delta: gate_jump,
         trajectory_points,
     })
 }
 
-/// Compute the Teichmüller gate trajectory: interpolated SU(2) gates
-/// along the deformation path.
-pub fn teichmuller_trajectory(path: &TeichmullerPath) -> Vec<IuftQcGate> {
-    let n = path.trajectory_points;
-    if n <= 1 {
-        return alloc::vec![path.source_gate, path.target_gate];
-    }
-    let mut gates = Vec::with_capacity(n + 1);
-    for i in 0..=n {
-        let t = (i as f64) / (n as f64);
-        let theta = path.source_gate.theta_deg + t * path.gate_delta.0;
-        let phi   = path.source_gate.phi_deg   + t * path.gate_delta.1;
-        let psi   = path.source_gate.psi_deg   + t * path.gate_delta.2;
-        gates.push(IuftQcGate::new(theta, phi, psi));
-    }
-    gates
-}
+// ════════════════════════════════════════════════════════════════
+// PUBLIC API
+// ════════════════════════════════════════════════════════════════
 
-/// Teichmüller distance in gate space: the projective SU(2) distance
-/// between source and target gate encodings.
-pub fn teichmuller_gate_distance(source: &str, target: &str) -> Option<f64> {
-    gate_distance(source, target)
-}
-
-/// Compute the tier transition gate: the gate-space jump between two
-/// ouroboricity tiers. Uses the catalog's crystal tier gap ladder.
-pub fn tier_transition_gate(from_tier: &str, to_tier: &str) -> Option<TierTransition> {
-    tier_transitions().iter()
-        .find(|t| t.from_tier == from_tier && t.to_tier == to_tier)
-        .cloned()
-}
-
-/// Compute gate for a tier: approximate encoding of an ouroboricity tier
-/// as an SU(2) gate. Uses the cumulative tier transitions.
-pub fn tier_to_gate(tier: &str) -> Option<IuftQcGate> {
-    let score = tier_score(tier);
-    if score <= 0.0 {
-        return Some(IuftQcGate::new(0.0, 0.0, 0.0));
-    }
-
-    // Start from ZFC gate (O_0 proxy) and apply tier transitions
-    let mut gate = IuftQcGate::new(45.0, 195.0, 0.0); // ZFC baseline
-
-    for t in tier_transitions() {
-        if tier_score(t.from_tier) < score {
-            gate.theta_deg += t.gate_jump.0;
-            gate.phi_deg   += t.gate_jump.1;
-            gate.psi_deg   += t.gate_jump.2;
-        }
-    }
-
-    Some(gate)
-}
-
-// ═══════════════════════════════════════════════════════════════
-// HELPERS
-// ═══════════════════════════════════════════════════════════════
-
-/// Max ordinal value for a primitive family.
-fn max_ordinal_for_family(family: &str) -> f32 {
-    match family {
-        "⊢" => 4.0, "⊣" => 5.0, "≻" => 4.0, "≺" => 5.0,
-        "⋈" => 3.0, "⊤" => 4.5, "∈" => 3.0, "∋" => 4.0,
-        "⊙" | "Ph" => 3.0, "⊥" => 4.0, "⊞" => 3.0, "⊡" => 4.0,
-        _ => 1.0,
-    }
-}
-
-/// Compare two IgTuples and record promotion/demotion steps.
-fn compare_primitives(src: &IgTuple, tgt: &IgTuple, steps: &mut Vec<PromotionStep>) {
-    compare_one("⊢", src.d, tgt.d, steps);
-    compare_one("⊣", src.t, tgt.t, steps);
-    compare_one("≻", src.r, tgt.r, steps);
-    compare_one("≺", src.p, tgt.p, steps);
-    compare_one("⋈", src.f, tgt.f, steps);
-    compare_one("⊤", src.k, tgt.k, steps);
-    compare_one("∈", src.g, tgt.g, steps);
-    compare_one("∋", src.c, tgt.c, steps);
-    compare_one("⊙", src.phi, tgt.phi, steps);
-    compare_one("⊥", src.h, tgt.h, steps);
-    compare_one("⊞", src.s, tgt.s, steps);
-    compare_one("⊡", src.omega, tgt.omega, steps);
-}
-
-fn compare_one(family: &'static str, a: IgPrim, b: IgPrim, steps: &mut Vec<PromotionStep>) {
-    if a == b { return; }
-    let from_ord = a.ordinal();
-    let to_ord = b.ordinal();
-    let delta = libm::roundf(to_ord - from_ord) as i32;
-    steps.push(PromotionStep {
-        primitive: family,
-        from_ord,
-        to_ord,
-        delta,
-    });
-}
-
-// ═══════════════════════════════════════════════════════════════
-// REPORTERS
-// ═══════════════════════════════════════════════════════════════
-
-/// Print a full Teichmüller deformation report.
-pub fn print_teichmuller_report(source: &str, target: &str) {
-    match teichmuller_path(source, target) {
-        Some(path) => {
-            sprintln!("══ Teichmüller Deformation Report ══");
-            sprintln!("  Source: {}  →  Target: {}", path.source, path.target);
-            sprintln!("");
-            sprintln!("  Source Gate: θ={:.1}°  φ={:.1}°  ψ={:.1}°",
-                path.source_gate.theta_deg, path.source_gate.phi_deg, path.source_gate.psi_deg);
-            sprintln!("  Target Gate: θ={:.1}°  φ={:.1}°  ψ={:.1}°",
-                path.target_gate.theta_deg, path.target_gate.phi_deg, path.target_gate.psi_deg);
-            sprintln!("  Gate Delta:  Δθ={:+.1}°  Δφ={:+.1}°  Δψ={:+.1}°",
-                path.gate_delta.0, path.gate_delta.1, path.gate_delta.2);
-            sprintln!("  Gate Distance (projective SU(2)): {:.4}",
-                path.source_gate.distance_to(&path.target_gate));
-            sprintln!("");
-            sprintln!("  Deformation Type: {}",
-                match path.deformation_type {
-                    DeformationType::Etale => "ÉTALE (structure-preserving)",
-                    DeformationType::Anabelian => "ANABELIAN (core transforms)",
-                });
-            sprintln!("");
-            if path.steps.is_empty() {
-                sprintln!("  No primitive-level steps (identical or unknown tuples).");
-            } else {
-                sprintln!("  Promotion/Demotion Steps:");
-                for step in &path.steps {
-                    let dir = if step.delta > 0 { "↑" } else { "↓" };
-                    let param = match primitive_to_gate_param(step.primitive) {
-                        GateParam::Theta => "θ",
-                        GateParam::Phi => "φ",
-                        GateParam::Psi => "ψ",
-                        GateParam::Latent => "·",
-                    };
-                    sprintln!("    {} {}: {:.1}→{:.1}  (Δ={})  [→{}]",
-                        dir, step.primitive, step.from_ord, step.to_ord, step.delta, param);
-                }
-            }
-            sprintln!("");
-            sprintln!("  Trajectory ({} points):", path.trajectory_points + 1);
-            let traj = teichmuller_trajectory(&path);
-            for (i, g) in traj.iter().enumerate() {
-                sprintln!("    {:>2}: θ={:.1}°  φ={:.1}°  ψ={:.1}°",
-                    i, g.theta_deg, g.phi_deg, g.psi_deg);
-            }
-        }
-        None => {
-            sprintln!("Teichmüller path '{}' → '{}': one or both universes lack IUFT gate encodings.", source, target);
-        }
-    }
-}
-
-/// Print the tier transition ladder with gate-space jumps.
+/// Print the canonical tier ladder with gate-space jumps.
 pub fn print_tier_ladder() {
-    sprintln!("══ Crystal Tier Ladder → Gate Space ══");
+    sprintln!("═══ TIER LADDER (computed from catalog) ═══");
+    sprintln!();
     for t in tier_transitions() {
-        let p_gap = if t.is_p_gap { " ★ THE GREAT P-GAP" } else { "" };
-        sprintln!("  {} → {}:  d={:.2}  driver={}  gate jump: Δθ={:+.0}° Δφ={:+.0}° Δψ={:+.0}°{}",
+        let (dt, dp, ds) = t.gate_jump;
+        let pgap = if t.is_p_gap { " ← GREAT P-GAP" } else { "" };
+        sprintln!(
+            "{} → {} | d={:.2} | driver={} | Δθ={:.1}° Δφ={:.1}° Δψ={:.1}°{}",
             t.from_tier, t.to_tier, t.distance, t.driver_primitive,
-            t.gate_jump.0, t.gate_jump.1, t.gate_jump.2, p_gap);
+            dt, dp, ds, pgap
+        );
+    }
+    sprintln!();
+}
+
+/// Alias for print_tier_ladder to match REPL command name.
+pub fn print_teichmuller_report(source: &str, target: &str) {
+    print_teichmuller_path(source, target);
+}
+
+/// Print the Teichmüller deformation path between two universes.
+pub fn print_teichmuller_path(source: &str, target: &str) {
+    if let Some(path) = teichmuller_path(source, target) {
+        sprintln!("═══ TEICHMÜLLER PATH: {} → {} ═══", path.source, path.target);
+        sprintln!("Type: {:?}", path.deformation_type);
+        sprintln!("Source gate: θ={:.1}° φ={:.1}° ψ={:.1}°",
+            path.source_gate.theta_deg, path.source_gate.phi_deg, path.source_gate.psi_deg);
+        sprintln!("Target gate: θ={:.1}° φ={:.1}° ψ={:.1}°",
+            path.target_gate.theta_deg, path.target_gate.phi_deg, path.target_gate.psi_deg);
+        sprintln!("Gate jump: Δθ={:.1}° Δφ={:.1}° Δψ={:.1}°",
+            path.gate_delta.0, path.gate_delta.1, path.gate_delta.2);
+        sprintln!("Steps:");
+        for s in &path.steps {
+            sprintln!("  {} {:.0}→{:.0} (delta={:+})",
+                s.primitive, s.from_ord, s.to_ord, s.delta);
+        }
+        sprintln!("Trajectory points: {}", path.trajectory_points);
+        sprintln!();
+    } else {
+        sprintln!("No path found: {} → {} (one or both not in catalog)", source, target);
     }
 }
 
-/// Print all known Teichmüller paths between canonical universes.
+/// Print canonical IUFT paths between foundation systems.
 pub fn print_canonical_paths() {
-    let universes = ["monad", "topos", "poincare_hopf_theorem", "imscribing_grammar", "CLINK L8"];
-    sprintln!("══ Canonical Teichmüller Paths ══");
-    sprintln!("{:>22} → {:<22}  {:>7}  {:>8}  {:>10}",
-        "Source", "Target", "d(gate)", "Δθ", "Type");
-    sprintln!("{:-<80}", "");
-    for src in &universes {
-        for tgt in &universes {
-            if src == tgt { continue; }
-            if let Some(path) = teichmuller_path(src, tgt) {
-                let d = path.source_gate.distance_to(&path.target_gate);
-                let dt = match path.deformation_type {
-                    DeformationType::Etale => "étale",
-                    DeformationType::Anabelian => "anabel",
-                };
-                sprintln!("  {:>22} → {:<22}  {:.4}   {:+.0}°     {}",
-                    path.source, path.target, d, path.gate_delta.0, dt);
-            }
-        }
+    sprintln!("═══ CANONICAL IUFT PATHS ═══");
+    sprintln!();
+    
+    // Print tier ladder first
+    print_tier_ladder();
+    
+    // Key paths
+    let paths = [
+        ("zfc", "zfc_t", "ZFC → ZFC_t (baseline to typed)"),
+        ("zfc_t", "zfc_fe", "ZFC_t → ZFC_fe (Frobenius-exact closure)"),
+        ("zfc_fe", "clink_l8", "ZFC_fe → CLINK_L8 (The Great P-Gap)"),
+        ("monad", "imscribing_grammar", "Monad → Imscribing Grammar"),
+        ("poincare_hopf", "grammar_membrane", "Poincaré-Hopf → Grammar Membrane"),
+    ];
+    
+    for (a, b, desc) in paths {
+        sprintln!("--- {} ---", desc);
+        print_teichmuller_path(a, b);
     }
+}
+
+/// Get the approximate SU(2) gate for an ouroboricity tier.
+/// Returns the gate encoding of the canonical foundation entry for that tier.
+pub fn tier_to_gate(tier: &str) -> Option<IuftQcGate> {
+    let name = match tier {
+        "O_0" | "O0" => "zfc",
+        "O_1" | "O1" => "zfc_t",
+        "O_2" | "O2" => "zfc_fe",
+        "O_2d" | "O2d" | "O_2†" | "O2t" => "zfc_fe", // O₂† uses ZFC_fe
+        "O_inf" | "O_∞" | "Oinf" => "clink_l8",
+        _ => return None,
+    };
+    gate_for(name)
+}
+
+/// Check if a primitive is pinned (Frobenius-core invariant).
+pub fn print_pinned_primitives() {
+    sprintln!("═══ PINNED PRIMITIVES (Frobenius-core invariant) ═══");
+    for family in ["⊢", "⊣", "≻", "≺", "⋈", "⊤", "∈", "∋", "⊙", "⊥", "⊞", "⊡"] {
+        let pinned = if is_pinned(family) { "YES" } else { "no" };
+        let param = primitive_to_gate_param(family);
+        sprintln!("  {} → {:?} [{}]", family, param, pinned);
+    }
+    sprintln!();
 }

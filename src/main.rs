@@ -138,6 +138,8 @@ mod gpu_inclosure_walk;
 #[cfg(all(feature = "hosted", feature = "lwe-native"))]
 mod lwe_native;
 #[cfg(feature = "hosted")]
+mod lwe_hybrid_solver;
+#[cfg(feature = "hosted")]
 mod crystal_walk_lwe;
 #[cfg(feature = "hosted")]
 mod unified_stack;

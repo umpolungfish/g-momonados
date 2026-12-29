@@ -40,7 +40,8 @@ fn finite_powerset_laws_hold_for_every_arrow_pair_on_three_elements() {
 #[test]
 fn complete_state_is_part_of_each_powerset_member() {
     let initial = state_unit(3u8, 5u8);
-    let f = BTreeMap::from([((5u8, 3u8), [(8u8, 4u8), (2, 5)].into_iter().collect())]);
+    let f: BTreeMap<(u8, u8), Held<(u8, u8)>> =
+        BTreeMap::from([((5u8, 3u8), [(8u8, 4u8), (2u8, 5u8)].into_iter().collect())]);
     let g = BTreeMap::from([
         ((8u8, 4u8), unit((12u8, 8u8))),
         ((2u8, 5u8), unit((7u8, 10u8))),
@@ -49,7 +50,8 @@ fn complete_state_is_part_of_each_powerset_member() {
         assert_eq!(state_bind(state_unit(state, value), &f), *output);
     }
     let left = state_bind(state_bind(initial.clone(), &f), &g);
-    let composite = BTreeMap::from([((5u8, 3u8), state_bind(f[&(5, 3)].clone(), &g))]);
+    let composite: BTreeMap<(u8, u8), Held<(u8, u8)>> =
+        BTreeMap::from([((5u8, 3u8), state_bind(f[&(5, 3)].clone(), &g))]);
     assert_eq!(left, state_bind(initial.clone(), &composite));
     let expanded = state_bind(initial.clone(), &f);
     let identity_on_expanded: BTreeMap<_, _> = expanded

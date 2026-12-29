@@ -1,7 +1,9 @@
 //! The Stage 43/44 powerset unit and bind on retained arena coordinates.
 //! A member names a complete correlated diagram in one common arena.
 //! Union keeps alternative members distinct; it does not add amplitudes.
-pub use vox_core::reentry_powerset::{bind, bind_one, multiply, unit, Held};
+pub use vox_core::reentry_powerset::{
+    bind, bind_one, multiply, powerset_bind, state_bind, state_unit, unit, Held,
+};
 
 #[cfg(test)]
 mod tests {

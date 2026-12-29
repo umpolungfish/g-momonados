@@ -2494,28 +2494,20 @@ pub fn repl_seeded(k: &mut Kernel, seed: alloc::collections::VecDeque<String>) {
             }
             #[cfg(feature = "hosted")]
             "lwe_hybrid" => {
-                // Production hybrid solver lives in lwe_hybrid/ (Python driver
-                // over the CUDA engine in liblwe_hybrid.so). Forward every
-                // argument verbatim; run from the G-mOMonadOS root so the
-                // relative script and library paths resolve. Build the
-                // library first:
+                // Native Rust hybrid solver (ported from lwe_hybrid/lwe_hybrid_solver.py).
+                // Calls solve_hybrid_lwe / run_from_args directly, no Python dependency.
+                // Build the CUDA library first:
                 //   nvcc -O3 -arch=sm_86 -shared -Xcompiler -fPIC \
                 //     lwe_hybrid/gpu_lwe_hybrid_engine.cu -o lwe_hybrid/liblwe_hybrid.so
-                // and run the solver with cwd lwe_hybrid (the dispatch below
-                // sets that), e.g. `lwe_hybrid --d 24 --m 32 --bkz 12 --seed 2026`.
+                // Run with e.g. `lwe_hybrid --d 24 --m 32 --bkz 12 --seed 2026`.
                 // The REPL splits the line with splitn(4, ' '), so tokens past
                 // the third arrive as one space-containing chunk; flatten.
                 let tail: Vec<String> = parts
                     .flat_map(|s| s.split_whitespace().map(str::to_owned))
                     .collect();
-                match std::process::Command::new("python3")
-                    .arg("lwe_hybrid_solver.py")
-                    .current_dir("lwe_hybrid")
-                    .args(&tail)
-                    .status()
-                {
-                    Ok(_) => {}
-                    Err(e) => sprintln!("lwe_hybrid: failed to launch solver: {e}"),
+                match crate::lwe_hybrid_solver::run_from_args(&tail) {
+                    Ok(()) => {}
+                    Err(e) => sprintln!("lwe_hybrid: {e}"),
                 }
             }
 
